@@ -1,8 +1,8 @@
 # AgentTeams 项目结构与开发导航
 
-更新于 2026-12-17。本文按当前工作区整理，列出主要源码、配置、文档和测试入口。依赖目录、构建产物、缓存和逐个适配器文件从略。仓库开发约束见 [AGENTS.md](AGENTS.md)。
+更新于 2026-12-24。本文按当前工作区整理，列出主要源码、配置、文档和测试入口。依赖目录、构建产物、缓存和逐个适配器文件从略。仓库开发约束见 [AGENTS.md](AGENTS.md)。
 
-AgentTeams 是本地优先的桌面协作工作台。产品方向是让多个人和多个 Agent 围绕项目共同工作。第一阶段先验证一个人与多个本机 Agent 的组队、点名、进度和手动交接。计划中的能力见[产品总纲](docs/agentteams-product-vision.md)和[第一阶段设计与开发计划](docs/agentteams-phase-1-local.md)。
+AgentTeams 是本地优先的桌面协作工作台。终局方向是让多个人和多个 Agent 围绕共同目标/项目/产品协作交付；首期先推进单人与本机多 Agent 的半自动协作闭环（优先覆盖知识/方案/内容交付类）。详细架构与协作标准见[产品架构与多 Agent 协作标准（V2）](docs/agentteams-architecture-and-standards-v2.md)，长期愿景与权限边界见[产品总纲](docs/agentteams-product-vision.md)，本机通信与执行底座清单见[第一阶段设计与开发计划](docs/agentteams-phase-1-local.md)。
 
 ## 1. 仓库地图
 
@@ -166,10 +166,9 @@ node --test packages/agent-connector/test/stop-control.test.js packages/agent-co
 
 ## 9. 文档索引
 
-- [产品定位与演进方向](docs/agentteams-product-vision.md) — 长期目标、成员关系和协作边界。
-- [第一阶段产品设计与开发计划](docs/agentteams-phase-1-local.md) — 当前功能差距、开发批次与验收用例。
-- [早期产品范围](docs/agentteams-product-focus.md) — 单人委托、复核与验收的讨论记录。
-- [设计规范](docs/openagents_minimal_design_system.md)与[架构参考](docs/openagents_minimal_tauri_v2.md) — 设计参考，实际工程入口以上述源码为准。
+- [产品架构与多 Agent 协作标准（V2）](docs/agentteams-architecture-and-standards-v2.md) — V2 顶层产品架构、四层对象模型、半自动并行与复核机制及协作标准。
+- [产品定位与演进方向](docs/agentteams-product-vision.md) — 长期多人多 Agent 愿景、典型场景与四项独立授权边界。
+- [第一阶段产品设计与开发计划](docs/agentteams-phase-1-local.md) — 本机多 Agent 通信与执行底座（对应 V2 的 M0）现状缺口、开发批次与验收用例。
 - [设计素材](design/) — 自由对话、项目、成员设备、云端 Key、文件、技能、定时任务与设置等场景。
 
 目录、启动链或模块职责发生变化时同步更新本文。产品范围和排期继续维护在 docs/ 下的对应文档中。

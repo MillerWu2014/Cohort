@@ -119,4 +119,4 @@
 
 ---
 
-相关文档：[任务执行、复核与验收的早期方案](agentteams-product-focus.md) · [界面设计规范](openagents_minimal_design_system.md) · [桌面端架构参考](openagents_minimal_tauri_v2.md)
+相关文档：[产品架构与多 Agent 协作标准（V2）](agentteams-architecture-and-standards-v2.md) · [第一阶段产品设计与开发计划](agentteams-phase-1-local.md)
