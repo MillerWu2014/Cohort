@@ -774,7 +774,7 @@ export default function App() {
   );
   const selectedLabel = (name: string) =>
     label(agents.find((a) => a.agentName === name)?.displayName || name);
-  const cancelWait = async (agent: string, messageId: string) => {
+  const hideWait = async (agent: string, messageId: string) => {
     if (!client || !session) return;
     await run(async () => {
       const event = await client.sendEvent({
@@ -795,12 +795,33 @@ export default function App() {
         visibility: "channel",
       });
       setMessages((current) => mergeTranscript(current, [eventToMessage(event)]));
-      try {
-        await client.sendAgentControl(agent, "stop", { channel: session });
-      } catch {
-        // The wait is already dismissed. A stopped connector cannot acknowledge it.
-      }
-      setNotice(t("已取消等待"));
+      setNotice(t("已隐藏等待提示"));
+    });
+  };
+  const stopExecution = async (agent: string, messageId: string) => {
+    if (!client || !session) return;
+    await run(async () => {
+      await client.sendAgentControl(agent, "stop", { channel: session });
+      const event = await client.sendEvent({
+        type: "workspace.message.posted",
+        source: `human:${selfEmail}`,
+        target: `channel/${session}`,
+        payload: {
+          content: "",
+          message_type: "status",
+          sender_name: selfName,
+          sender_type: "human",
+        },
+        metadata: {
+          stop_requested_message_id: messageId,
+          stop_requested_agent: agent,
+          stop_scope: "channel",
+          target_agents: ["__no_response__"],
+        },
+        visibility: "channel",
+      });
+      setMessages((current) => mergeTranscript(current, [eventToMessage(event)]));
+      setNotice(t("已发送停止请求（作用于本会话）"));
     });
   };
   const documentRequest = useRef(0);
@@ -1785,16 +1806,35 @@ export default function App() {
                         </article>
                       ),
                     )}
-                    {waiting.map(({agent, message}) => <div key={`${message.messageId}/${agent}`} className="agent-waiting">
-                      <ThinkingLoader phases={[t("已发送，等待{0}的执行状态", {0: selectedLabel(agent)})]} phase={0} size="sm" />
+                    {waiting.map(({ agent, message, stopState }) => <div key={`${message.messageId}/${agent}`} className="agent-waiting">
+                      <ThinkingLoader
+                        phases={[
+                          stopState === "requested"
+                            ? t("已向{0}发送停止请求，等待确认…", { 0: selectedLabel(agent) })
+                            : stopState === "failed"
+                              ? t("{0}停止失败，可能仍在运行", { 0: selectedLabel(agent) })
+                              : t("已发送，等待{0}的执行状态", { 0: selectedLabel(agent) }),
+                        ]}
+                        phase={0}
+                        size="sm"
+                      />
+                      <button
+                        type="button"
+                        className="wait-cancel"
+                        disabled={busy || stopState === "requested"}
+                        aria-label={t("停止 {0} 在本会话的执行", { 0: selectedLabel(agent) })}
+                        onClick={() => void stopExecution(agent, message.messageId)}
+                      >
+                        {stopState === "failed" ? t("重试停止") : t("停止本会话执行")}
+                      </button>
                       <button
                         type="button"
                         className="wait-cancel"
                         disabled={busy}
-                        aria-label={t("取消等待 {0}", {0: selectedLabel(agent)})}
-                        onClick={() => void cancelWait(agent, message.messageId)}
+                        aria-label={t("隐藏等待 {0}", { 0: selectedLabel(agent) })}
+                        onClick={() => void hideWait(agent, message.messageId)}
                       >
-                        {t("取消")}
+                        {t("隐藏")}
                       </button>
                     </div>)}
                     {sending && <div className="agent-waiting"><ThinkingLoader phases={[t("正在发送消息…")]} phase={0} size="sm" /></div>}

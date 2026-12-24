@@ -84,8 +84,65 @@ it("drops only the cancelled agent and still waits for a later request", () => {
         metadata: { cancelled_message_id: "request", cancelled_agent: "codex" },
       }),
       row("again"),
-    ]).map((item) => item.agent),
-  ).toEqual(["cursor", "codex"]);
+    ]).map((item) => `${item.agent}:${item.message.messageId}`),
+  ).toEqual(["cursor:request", "codex:again", "cursor:again"]);
+});
+it("tracks two consecutive requests to the same agent independently and honors stop_notice outcomes", () => {
+  const first = row("first", { targetAgents: ["codex"], mentions: ["codex"] });
+  const second = row("second", { targetAgents: ["codex"], mentions: ["codex"] });
+  expect(waitingRequests([first, second]).map((r) => r.message.messageId)).toEqual([
+    "first",
+    "second",
+  ]);
+  // Replying to the first clears only the first.
+  expect(
+    waitingRequests([
+      first,
+      second,
+      row("reply-first", {
+        senderType: "agent",
+        senderName: "codex",
+        metadata: { in_reply_to: "first" },
+      }),
+    ]).map((r) => r.message.messageId),
+  ).toEqual(["second"]);
+  // Requesting stop keeps the wait visible in requested state until stop_notice arrives.
+  const requested = waitingRequests([
+    first,
+    row("stop-req", {
+      targetAgents: ["__no_response__"],
+      mentions: [],
+      messageType: "status",
+      metadata: {
+        stop_requested_message_id: "first",
+        stop_requested_agent: "codex",
+      },
+    }),
+  ]);
+  expect(requested).toHaveLength(1);
+  expect(requested[0].stopState).toBe("requested");
+  // Failed stop_notice flips state to failed instead of clearing.
+  const failed = waitingRequests([
+    first,
+    row("stop-failed", {
+      senderType: "agent",
+      senderName: "codex",
+      metadata: { stop_notice: true, stop_outcome: "failed", in_reply_to: "first" },
+    }),
+  ]);
+  expect(failed).toHaveLength(1);
+  expect(failed[0].stopState).toBe("failed");
+  // Confirmed stop_notice clears the wait.
+  expect(
+    waitingRequests([
+      first,
+      row("stop-ok", {
+        senderType: "agent",
+        senderName: "codex",
+        metadata: { stop_notice: true, stop_outcome: "stopped", in_reply_to: "first" },
+      }),
+    ]),
+  ).toEqual([]);
 });
 it("hides a wait for an agent that is not in this project", () => {
   expect(

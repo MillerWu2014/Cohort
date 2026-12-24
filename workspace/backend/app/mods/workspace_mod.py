@@ -1076,12 +1076,14 @@ def _explicit_agent_targets(
     router's judgment:
       • metadata.explicit_targets — the sender declares exactly who it is
         handing off to (an empty list means "nobody").
-      • an @mention of a known agent anywhere in the reply, in the same
-        way a person's message does ("done. @bob please verify").
-    Code spans, email addresses, self-targets and unknown names are dropped.
-    Names in ``exclude`` are dropped too — but the message still counts as
-    explicitly addressed, so an agent addressing only an excluded name wakes
-    nobody rather than falling through to the router.
+      • a leading @mention of a known agent at the start of the reply
+        ("@bob please verify"). Non-leading mentions in the body (such as
+        "Done. Thanks @alice for the draft.") are NOT treated as deterministic
+        handoffs — they rest by default or are evaluated by completion routing.
+    Self-targets and unknown names are dropped. Names in ``exclude`` are
+    dropped too — but the message still counts as explicitly addressed, so an
+    agent addressing only an excluded name wakes nobody rather than falling
+    through to the router.
     """
     source = event.source or ""
     if not source.startswith("openagents:"):
@@ -1095,7 +1097,14 @@ def _explicit_agent_targets(
             t for t in declared
             if isinstance(t, str) and t in known and t != sender and t not in excluded
         ]
-    found = _explicit_human_mentions(content or "", known_agents)
+    remaining = (content or "").lstrip()
+    found: List[str] = []
+    while (name := _extract_leading_mention(remaining, known_agents)):
+        if name not in found:
+            found.append(name)
+        remaining = re.sub(
+            r"^\s*(?:(?:,|and\b|&)\s*)?(?=@)", "", remaining[len(name) + 1:]
+        ).lstrip()
     if not found:
         return None
     return [name for name in found if name != sender and name not in excluded]
@@ -2463,6 +2472,35 @@ async def _handle_message_posted(event: Event, ctx: PipelineContext) -> Optional
         # history. Yumi can delegate into a separate work thread instead.
         event.metadata["target_agents"] = ["yumi"] if event.source.startswith(("human:", "system:watch")) else ["__no_response__"]
         return event
+
+    # ── Collab V2 orchestrator guard: deterministic routing isolation ──
+    # Messages owned by the Collab V2 plan orchestrator (either dispatched by
+    # system:collab or replied to by an agent carrying metadata.collab) must
+    # bypass free-chat @mention parsing, completion routing, and legacy review
+    # handoffs so body mentions can never wake unintended agents.
+    collab_meta = event.metadata.get("collab")
+    if isinstance(collab_meta, dict) and channel is not None:
+        source = event.source or ""
+        if source == "system:collab":
+            raw_targets = event.metadata.get("target_agents") or []
+            known_set = set(known_agents) - builtin_names
+            targets = [
+                t for t in raw_targets
+                if isinstance(t, str) and t in known_set
+            ]
+            if targets:
+                from app.models import ChannelMember
+                existing = {p.agent_name for p in (channel.participants or [])}
+                for target_name in targets:
+                    if target_name not in existing:
+                        db.add(ChannelMember(channel_id=channel.id, agent_name=target_name))
+                        existing.add(target_name)
+                db.flush()
+            event.metadata["target_agents"] = targets if targets else ["__no_response__"]
+            return event
+        if source.startswith("openagents:") or collab_meta.get("suppress_mention_routing"):
+            event.metadata["target_agents"] = ["__no_response__"]
+            return event
 
     # ── Workflow-driven channel: the workflow engine owns routing ──
     # When a WorkflowRun is active on this channel, a step-instruction message

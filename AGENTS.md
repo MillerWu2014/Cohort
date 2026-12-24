@@ -167,6 +167,7 @@ node --test packages/agent-connector/test/stop-control.test.js packages/agent-co
 ## 9. 文档索引
 
 - [产品架构与多 Agent 协作标准（V2）](docs/agentteams-architecture-and-standards-v2.md) — V2 顶层产品架构、四层对象模型、半自动并行与复核机制及协作标准。
+- [M1 详细接口、数据模型与界面设计](docs/agentteams-m1-api-and-ui-design.md) — M1 阶段 6 张表结构、`/v1/collab/*` 接口契约、编排协议、Connector 最小适配与三栏界面规格。
 - [产品定位与演进方向](docs/agentteams-product-vision.md) — 长期多人多 Agent 愿景、典型场景与四项独立授权边界。
 - [第一阶段产品设计与开发计划](docs/agentteams-phase-1-local.md) — 本机多 Agent 通信与执行底座（对应 V2 的 M0）现状缺口、开发批次与验收用例。
 - [设计素材](design/) — 自由对话、项目、成员设备、云端 Key、文件、技能、定时任务与设置等场景。

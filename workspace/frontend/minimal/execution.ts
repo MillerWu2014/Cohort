@@ -415,6 +415,14 @@ export function thinkingSteps(entries: ExecutionEntry[]): ThinkingStep[] {
   return steps;
 }
 
+export type WaitStopState = "requested" | "failed";
+
+export interface WaitingRequest {
+  agent: string;
+  message: WorkspaceMessage;
+  stopState?: WaitStopState;
+}
+
 function cancelledWaits(messages: WorkspaceMessage[]) {
   const cancelled = new Set<string>();
   for (const message of messages) {
@@ -427,16 +435,14 @@ function cancelledWaits(messages: WorkspaceMessage[]) {
 }
 
 /** Only explicit agent targets create a wait indicator; no invented routing.
- * `agents`, when given, is this project's roster: a target that is not on it
- * can never report status, so it does not get a pill. */
+ * Keyed by (agent, messageId) so consecutive requests to the same agent do not
+ * overwrite each other. `agents`, when given, is this project's roster: a
+ * target that is not on it can never report status, so it does not get a pill. */
 export function waitingRequests(
   messages: WorkspaceMessage[],
   agents?: { agentName: string }[],
-) {
-  const waiting = new Map<
-    string,
-    { agent: string; message: WorkspaceMessage }
-  >();
+): WaitingRequest[] {
+  const waiting = new Map<string, WaitingRequest>();
   const cancelled = cancelledWaits(messages);
   const recalled = new Set(
     messages.flatMap((message) =>
@@ -445,7 +451,29 @@ export function waitingRequests(
         : [],
     ),
   );
+  const keyOf = (agent: string, messageId: string) => `${agent}\0${messageId}`;
+  const matchingKeys = (agent: string, replyTo: unknown): string[] => {
+    if (typeof replyTo === "string" && replyTo) {
+      const exact = keyOf(agent, replyTo);
+      return waiting.has(exact) ? [exact] : [];
+    }
+    const keys: string[] = [];
+    for (const [k, row] of waiting.entries()) {
+      if (row.agent === agent) keys.push(k);
+    }
+    return keys;
+  };
+
   for (const message of messages) {
+    const stopReqId = message.metadata?.stop_requested_message_id;
+    const stopReqAgent = message.metadata?.stop_requested_agent;
+    if (typeof stopReqId === "string" && typeof stopReqAgent === "string") {
+      const key = keyOf(stopReqAgent, stopReqId);
+      const pending = waiting.get(key);
+      if (pending) waiting.set(key, { ...pending, stopState: "requested" });
+      continue;
+    }
+
     const assignment = object(message.metadata?.routing_assignment);
     if (
       typeof assignment.agent === "string" &&
@@ -453,15 +481,22 @@ export function waitingRequests(
     ) {
       if (
         !recalled.has(assignment.message_id) &&
-        !cancelled.has(`${assignment.message_id}\0${assignment.agent}`)
-      )
-        waiting.set(assignment.agent, { agent: assignment.agent, message });
+        !cancelled.has(`${assignment.message_id}\0${assignment.agent}`) &&
+        !cancelled.has(`${message.messageId}\0${assignment.agent}`)
+      ) {
+        waiting.set(keyOf(assignment.agent, message.messageId), {
+          agent: assignment.agent,
+          message,
+        });
+      }
       continue;
     }
+
     if (message.senderType === "human") {
       if (
         message.metadata?.recalled ||
         message.metadata?.recalled_message_id ||
+        message.metadata?.cancelled_message_id ||
         recalled.has(message.messageId)
       )
         continue;
@@ -477,16 +512,40 @@ export function waitingRequests(
       typeof choice.agent === "string"
         ? [...targets, choice.agent]
         : targets) {
-        if (agent && !agent.startsWith("__") && !cancelled.has(`${message.messageId}\0${agent}`))
-          waiting.set(agent, { agent, message });
+        if (
+          agent &&
+          !agent.startsWith("__") &&
+          !cancelled.has(`${message.messageId}\0${agent}`)
+        ) {
+          waiting.set(keyOf(agent, message.messageId), { agent, message });
+        }
       }
     } else {
-      const pending = waiting.get(message.senderName);
-      if (!pending) continue;
       const replyTo = message.metadata?.in_reply_to;
-      if (typeof replyTo === "string" && replyTo !== pending.message.messageId)
+      if (message.metadata?.stop_notice === true) {
+        const outcome = message.metadata?.stop_outcome;
+        const keys = matchingKeys(message.senderName, replyTo);
+        for (const k of keys) {
+          if (outcome === "failed") {
+            const pending = waiting.get(k);
+            if (pending) waiting.set(k, { ...pending, stopState: "failed" });
+          } else {
+            waiting.delete(k);
+          }
+        }
         continue;
-      waiting.delete(message.senderName);
+      }
+      if (typeof replyTo === "string" && replyTo) {
+        waiting.delete(keyOf(message.senderName, replyTo));
+      } else {
+        // Legacy adapter without in_reply_to: clear the oldest pending entry for this agent.
+        for (const [k, row] of waiting.entries()) {
+          if (row.agent === message.senderName) {
+            waiting.delete(k);
+            break;
+          }
+        }
+      }
     }
   }
   const rows = [...waiting.values()];

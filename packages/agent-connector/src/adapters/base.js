@@ -264,6 +264,8 @@ class BaseAdapter {
     this._channelRunGeneration = {};
     this._channelRequestContent = {};
     this._channelTriggerId = {};
+    this._channelCollabMeta = {};
+    this._lastStoppedTurnMeta = {};
     // Channels a user stopped whose next turn has not started yet. Everything
     // the send* helpers would post there is dropped: output a killed run was
     // still flushing lands after the stop notice otherwise, and the workspace
@@ -838,6 +840,14 @@ class BaseAdapter {
     const repeat = !!channel && this._mutedChannels.has(channel);
     if (!repeat) this._markStopRequested(channel);
     for (const ch of channels) {
+      // Snapshot the active turn's correlation metadata before teardown clears it,
+      // so _announceUserStop can still identify which trigger/collab run stopped.
+      const turnMeta = this._turnMetadata(ch);
+      if (Object.keys(turnMeta).length) {
+        this._lastStoppedTurnMeta[ch] = turnMeta;
+      } else {
+        delete this._lastStoppedTurnMeta[ch];
+      }
       this._mutedChannels.add(ch);
       this._stoppingChannels.add(ch);
     }
@@ -920,11 +930,18 @@ class BaseAdapter {
    */
   async _announceUserStop(channel, outcome) {
     const content = this._stopNoticeText(outcome);
+    const turnMeta = this._lastStoppedTurnMeta?.[channel] || this._turnMetadata(channel);
+    if (this._lastStoppedTurnMeta) delete this._lastStoppedTurnMeta[channel];
     try {
       await this.client.sendMessage(this.workspaceId, channel, this.token, content, {
         senderType: 'agent',
         senderName: this.agentName,
-        metadata: { agent_mode: this._mode, stop_notice: true },
+        metadata: {
+          agent_mode: this._mode,
+          stop_notice: true,
+          stop_outcome: outcome === 'failed' ? 'failed' : 'stopped',
+          ...turnMeta,
+        },
         sessionId: this._sessionId,
       });
     } catch (e) {
@@ -1645,10 +1662,13 @@ class BaseAdapter {
       msg._acceptedGeneration = this._stopGenerationFor(channel);
       this._channelQueues[channel].push(msg);
       this._schedulePresenceHeartbeat();
+      const queuedCollab = this._extractCollabMeta(msg);
       try {
         await this.sendStatus(channel, 'message queued — will process after current task', {
           queued_message: (msg.content || '').slice(0, 200),
           queue_id: queueId,
+          ...(msg.messageId ? { in_reply_to: msg.messageId } : {}),
+          ...(queuedCollab ? { collab: queuedCollab } : {}),
         });
       } catch {}
       return;
@@ -1689,14 +1709,25 @@ class BaseAdapter {
     while (next) {
       const current = next;
       const generation = generationOf(current);
+      const currentCollab = this._extractCollabMeta(current);
+      const isolateContext = Boolean(current.metadata?.collab?.isolate_session_context);
       try {
         if (!first && current._queueId && generation === this._stopGenerationFor(channel)) {
-          try { await this.sendStatus(channel, 'processing queued message', { queue_id: current._queueId, queue_status: 'processed' }); } catch {}
+          try {
+            await this.sendStatus(channel, 'processing queued message', {
+              queue_id: current._queueId,
+              queue_status: 'processed',
+              ...(current.messageId ? { in_reply_to: current.messageId } : {}),
+              ...(currentCollab ? { collab: currentCollab } : {}),
+            });
+          } catch {}
         }
-        // Pinned entries may have changed while this message waited.
-        await this._prefetchPinnedContext(channel);
+        if (!isolateContext) {
+          // Pinned entries may have changed while this message waited.
+          await this._prefetchPinnedContext(channel);
+        }
         this._channelRequestContent[channel] = current.originalContent ?? current.content;
-        if (channel && !channel.startsWith('dm:') && current.messageId
+        if (!isolateContext && channel && !channel.startsWith('dm:') && current.messageId
             && typeof this.client?.getRecentMessages === 'function') {
           await this._applyThreadHistory(channel, current);
         }
@@ -1704,8 +1735,10 @@ class BaseAdapter {
         // instructions (v1.1 M4); the block is prepended to the message.
         // Gated synchronously so messages it cannot apply to (agents,
         // anonymous humans, system) add no extra tick before the stop check.
-        this._applyThreadCollaboration(channel, current);
-        if (this._sharedContextCandidate(current)) await this._applySharedContext(channel, current);
+        if (!isolateContext) {
+          this._applyThreadCollaboration(channel, current);
+          if (this._sharedContextCandidate(current)) await this._applySharedContext(channel, current);
+        }
         // Checked after the round trips above, which a stop can land inside:
         // a message from before the stop never reaches the CLI.
         if (generation !== this._stopGenerationFor(channel)) {
@@ -1717,6 +1750,11 @@ class BaseAdapter {
           this._stopNoticeSent.delete(channel);
           this._stoppingChannels.delete(channel);
           this._channelTriggerId[channel] = current.messageId || null;
+          if (currentCollab) {
+            this._channelCollabMeta[channel] = currentCollab;
+          } else {
+            delete this._channelCollabMeta[channel];
+          }
           if (this._isRestrictedTurn(current)) {
             if (!this.supportsGuestRuns) {
               await this.sendResponse(channel, GUEST_DECLINED_TEXT);
@@ -1733,7 +1771,7 @@ class BaseAdapter {
             }
           } else {
             await this._handleMessage(current);
-            if (generation === this._stopGenerationFor(channel) && !this._isMuted(channel)) {
+            if (!isolateContext && generation === this._stopGenerationFor(channel) && !this._isMuted(channel)) {
               try { this._historyTurns?.get(channel)?.save(nativeSession(this, channel)); }
               catch (e) { this._log(`Could not save history cursor for ${channel}: ${e.message}`); }
             }
@@ -1747,6 +1785,7 @@ class BaseAdapter {
       delete this._channelRunGeneration[channel];
       delete this._channelRequestContent[channel];
       delete this._channelTriggerId[channel];
+      delete this._channelCollabMeta[channel];
       first = false;
 
       const queue = this._channelQueues[channel];
@@ -2100,6 +2139,25 @@ class BaseAdapter {
     return this._guestChannels && this._guestChannels.has(channel) ? 'guest' : this._mode;
   }
 
+  _extractCollabMeta(msg) {
+    const raw = msg?.metadata?.collab;
+    if (!raw || typeof raw !== 'object') return null;
+    const picked = {};
+    for (const key of ['plan_id', 'work_item_id', 'run_id', 'run_kind', 'handoff_id']) {
+      if (typeof raw[key] === 'string' && raw[key]) picked[key] = raw[key];
+    }
+    return Object.keys(picked).length ? picked : null;
+  }
+
+  _turnMetadata(channel) {
+    const meta = {};
+    const triggerId = this._channelTriggerId?.[channel];
+    if (triggerId) meta.in_reply_to = triggerId;
+    const collab = this._channelCollabMeta?.[channel];
+    if (collab) meta.collab = collab;
+    return meta;
+  }
+
   async sendStatus(channel, content, extraMeta) {
     if (this._isMuted(channel)) return;
     try {
@@ -2107,7 +2165,7 @@ class BaseAdapter {
         senderType: 'agent',
         senderName: this.agentName,
         messageType: 'status',
-        metadata: { agent_mode: this._mode, ...extraMeta },
+        metadata: { agent_mode: this._mode, ...this._turnMetadata(channel), ...extraMeta },
         sessionId: this._sessionId,
       });
     } catch (e) {
@@ -2124,7 +2182,7 @@ class BaseAdapter {
         senderType: 'agent',
         senderName: this.agentName,
         messageType: 'thinking',
-        metadata: { agent_mode: this._mode },
+        metadata: { agent_mode: this._mode, ...this._turnMetadata(channel) },
         sessionId: this._sessionId,
       });
     } catch (e) {
@@ -2148,7 +2206,11 @@ class BaseAdapter {
     try {
       await this._replyOutbox().enqueue({
         channel, content,
-        metadata: { status_kind: statusKind, ...((model || this.modelLabel()) ? { model: model || this.modelLabel() } : {}), ...(this._channelTriggerId?.[channel] ? { in_reply_to: this._channelTriggerId[channel] } : {}) },
+        metadata: {
+          status_kind: statusKind,
+          ...((model || this.modelLabel()) ? { model: model || this.modelLabel() } : {}),
+          ...this._turnMetadata(channel),
+        },
       });
     } catch (e) {
       this._log('Could not save or deliver the final reply; check the local response outbox and disk permissions.', 'error');
