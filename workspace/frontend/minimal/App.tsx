@@ -1856,6 +1856,7 @@ export default function App() {
                   run={run}
                   onSend={send}
                   onOpenAgents={() => setOverlay("agents")}
+                  onPreview={setPreviewSafe}
                 />
               </>
             ) : (
