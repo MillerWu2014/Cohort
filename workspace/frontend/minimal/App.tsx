@@ -8,6 +8,14 @@ import { DEFAULT_PANELS, panelLayout, readPanelWidths } from "./panel-layout";
 import type { CSSProperties } from "react";
 import { beforeSend, rememberChanges } from "./ChangePanel";
 import { ArtifactPanel } from "./ArtifactPanel";
+import { useCollabWorkspace } from "./collab/useCollabWorkspace";
+import { PlanStatusBar } from "./collab/PlanStatusBar";
+import { PlanLaunchBar } from "./collab/PlanLaunchBar";
+import { PlanApprovalCard } from "./collab/PlanApprovalCard";
+import { CollabProgressStrip } from "./collab/CollabProgressStrip";
+import { EscalationCard } from "./collab/EscalationCard";
+import { AcceptanceCard } from "./collab/AcceptanceCard";
+import type { WorkbenchTab } from "./collab/collab-types";
 import { sessionArtifacts, type Artifact } from "./artifacts";
 import { FileMenuProvider, FileContextTarget, type FileTarget } from "./FileMenu";
 import { MessageAssignment } from "./MessageAssignment";
@@ -774,6 +782,27 @@ export default function App() {
   );
   const selectedLabel = (name: string) =>
     label(agents.find((a) => a.agentName === name)?.displayName || name);
+
+  const collab = useCollabWorkspace({ project, session, apiOnline });
+  const [planLaunchOpen, setPlanLaunchOpen] = useState(false);
+  const [workbenchTab, setWorkbenchTab] = useState<WorkbenchTab | null>(null);
+  const [workbenchTabRev, setWorkbenchTabRev] = useState(0);
+  const [selectedWorkItemId, setSelectedWorkItemId] = useState<string | null>(
+    null,
+  );
+  const openWorkbenchTab = useCallback(
+    (nextTab: WorkbenchTab, workItemId?: string) => {
+      if (workItemId) setSelectedWorkItemId(workItemId);
+      setWorkbenchTab(nextTab);
+      setWorkbenchTabRev((n) => n + 1);
+      setArtifactsOpen(true);
+    },
+    [],
+  );
+  useEffect(() => {
+    setPlanLaunchOpen(false);
+    setSelectedWorkItemId(null);
+  }, [activeSlug, session]);
   const hideWait = async (agent: string, messageId: string) => {
     if (!client || !session) return;
     await run(async () => {
@@ -1245,6 +1274,35 @@ export default function App() {
             </button>
           </div>
         )}
+        {collab.attentionItems.length > 0 && (
+          <div className="collab-inbox" role="region" aria-label={t("待我处理")}>
+            <div className="section-label">
+              <span>
+                {t("待我处理")} ({collab.attentionItems.length})
+              </span>
+            </div>
+            <div className="collab-inbox-list">
+              {collab.attentionItems.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`collab-inbox-item kind-${item.kind}`}
+                  onClick={() => {
+                    setSession(item.channel);
+                    setView("chat");
+                    if (item.kind === "gate3_accept") {
+                      openWorkbenchTab("review");
+                    }
+                  }}
+                  title={item.title}
+                >
+                  <span className="collab-inbox-dot" />
+                  <span className="collab-inbox-text">{item.title}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <div className="section-label">
           <span>{project?.directory ? t("会话") : t("最近对话")}</span>
           <IconButton
@@ -1284,6 +1342,12 @@ export default function App() {
               >
                 <MessageSquare size={14} />
                 <span>{s.title || t("未命名会话")}</span>
+                {collab.sessionPlanStatus.get(channelName(s)) && (
+                  <span
+                    className={`collab-session-dot status-${collab.sessionPlanStatus.get(channelName(s))}`}
+                    title={t("包含协作计划")}
+                  />
+                )}
               </button>
               <IconButton
                 title={t("删除会话")}
@@ -1543,10 +1607,16 @@ export default function App() {
             </button>
           </section>
         )}
-        {error && (
+        {(error || collab.collabError) && (
           <div role="alert" className="error-banner">
-            <span>{t(error)}</span>
-            <IconButton title={t("关闭错误")} onClick={() => setError("")}>
+            <span>{t(error || collab.collabError)}</span>
+            <IconButton
+              title={t("关闭错误")}
+              onClick={() => {
+                setError("");
+                collab.clearCollabError();
+              }}
+            >
               <X />
             </IconButton>
           </div>
@@ -1555,6 +1625,28 @@ export default function App() {
           <div className="primary-pane">
             {view === "chat" ? (
               <>
+                {collab.activePlan && (
+                  <PlanStatusBar
+                    detail={collab.activePlan}
+                    busy={collab.collabBusy}
+                    onOpenReview={() => openWorkbenchTab("review")}
+                    onOpenTruth={() => openWorkbenchTab("truth")}
+                    onStopActive={(workItemId) => {
+                      if (!collab.api) return;
+                      void collab.runAction(async () => {
+                        await collab.api!.stopWorkItem(workItemId);
+                        setNotice(t("已发送停止请求（作用于本会话）"));
+                      });
+                    }}
+                    onCancelPlan={() => {
+                      if (!collab.api || !collab.activePlan) return;
+                      void collab.runAction(async () => {
+                        await collab.api!.cancelPlan(collab.activePlan!.plan.id);
+                        setNotice(t("已取消协作计划"));
+                      });
+                    }}
+                  />
+                )}
                 <div className="message-stage">
                   {markers.length > 1 && (
                     <nav className="turn-rail" aria-label={t("对话定位")}>
@@ -1838,10 +1930,111 @@ export default function App() {
                       </button>
                     </div>)}
                     {sending && <div className="agent-waiting"><ThinkingLoader phases={[t("正在发送消息…")]} phase={0} size="sm" /></div>}
+                    {collab.activePlan && collab.api && (
+                      <div className="collab-stream-stack">
+                        <PlanApprovalCard
+                          detail={collab.activePlan}
+                          agents={available}
+                          busy={collab.collabBusy}
+                          onSaveDraft={async (patch) => {
+                            await collab.runAction(() =>
+                              collab.api!.updatePlan(collab.activePlan!.plan.id, patch),
+                            );
+                          }}
+                          onApprove={async (opts) => {
+                            const res = await collab.runAction(() =>
+                              collab.api!.approvePlan(collab.activePlan!.plan.id, opts),
+                            );
+                            if (res) setNotice(t("计划已确认并开始执行"));
+                          }}
+                          onCancel={() => {
+                            void collab.runAction(async () => {
+                              await collab.api!.cancelPlan(collab.activePlan!.plan.id);
+                              setNotice(t("已取消协作计划"));
+                            });
+                          }}
+                          onOpenTruth={() => openWorkbenchTab("truth")}
+                        />
+                        <CollabProgressStrip
+                          detail={collab.activePlan}
+                          agentLabel={selectedLabel}
+                          busy={collab.collabBusy}
+                          onOpenReview={(wiId) => openWorkbenchTab("review", wiId)}
+                          onRetry={(wiId) => {
+                            void collab.runAction(() => collab.api!.retryWorkItem(wiId));
+                          }}
+                        />
+                        {collab.activePlan.open_escalations.map((esc) => (
+                          <EscalationCard
+                            key={esc.id}
+                            escalation={esc}
+                            agents={available}
+                            busy={collab.collabBusy}
+                            onResolve={async (escId, input) => {
+                              const res = await collab.runAction(() =>
+                                collab.api!.resolveEscalation(escId, input),
+                              );
+                              if (res) setNotice(t("已提交裁决，任务恢复推进"));
+                            }}
+                          />
+                        ))}
+                        <AcceptanceCard
+                          detail={collab.activePlan}
+                          busy={collab.collabBusy}
+                          onOpenReview={(wiId) => openWorkbenchTab("review", wiId)}
+                          onAccept={async (input) => {
+                            const res = await collab.runAction(() =>
+                              collab.api!.acceptPlan(collab.activePlan!.plan.id, input),
+                            );
+                            if (res) setNotice(t("已完成验收并沉淀项目真相"));
+                          }}
+                          onRequestRevision={async (input) => {
+                            const res = await collab.runAction(() =>
+                              collab.api!.requestRevision(collab.activePlan!.plan.id, input),
+                            );
+                            if (res) setNotice(t("已发起定向修订"));
+                          }}
+                        />
+                      </div>
+                    )}
                     <div ref={end} />
                   </div>
                   </div>
                 </div>
+                {planLaunchOpen && collab.api && (
+                  <PlanLaunchBar
+                    agents={available}
+                    busy={collab.collabBusy}
+                    onClose={() => setPlanLaunchOpen(false)}
+                    onLaunch={async (input) => {
+                      let targetChannel = session;
+                      if (!targetChannel && client) {
+                        const created = await client.createChannel({
+                          title: input.title,
+                          participants: available.map((a) => a.agentName),
+                          creatorId: project?.memberEmail || "local@localhost",
+                        });
+                        targetChannel = created.sessionId;
+                        setSession(targetChannel);
+                        const discovery = await client.discover();
+                        setSessions(
+                          discovery.channels.filter(
+                            (c) =>
+                              c.status !== "archived" && c.status !== "deleted",
+                          ),
+                        );
+                      }
+                      if (!targetChannel) return;
+                      const res = await collab.runAction(() =>
+                        collab.api!.createPlan({
+                          channel: targetChannel,
+                          ...input,
+                        }),
+                      );
+                      if (res) setNotice(t("已创建协作计划草案"));
+                    }}
+                  />
+                )}
                 <Composer
                   ref={composerRef}
                   resetKey={activeSlug}
@@ -1857,6 +2050,18 @@ export default function App() {
                   onSend={send}
                   onOpenAgents={() => setOverlay("agents")}
                   onPreview={setPreviewSafe}
+                  onStartPlan={
+                    project?.directory
+                      ? () => setPlanLaunchOpen((open) => !open)
+                      : undefined
+                  }
+                  canStartPlan={
+                    !!project?.directory &&
+                    !!collab.api &&
+                    (!collab.activePlan ||
+                      collab.activePlan.plan.status === "accepted" ||
+                      collab.activePlan.plan.status === "cancelled")
+                  }
                 />
               </>
             ) : (
@@ -1883,7 +2088,45 @@ export default function App() {
           {(artifactsOpen || preview) && (
             <div className="artifact-pane">
               <PanelResizeHandle side="left" label={t("调整产物栏宽度")} value={panels.artifacts} min={panels.artifactsMin} max={panels.artifactsMax} onChange={artifacts => setPreferredPanels(current => ({ ...current, artifacts }))} onReset={() => setPreferredPanels(current => ({ ...current, artifacts: DEFAULT_PANELS.artifacts }))} />
-            <ArtifactPanel artifacts={artifacts} preview={preview} project={project} messages={messages} session={session} onOpen={openArtifact} onPreview={setPreviewSafe} onClose={() => { setArtifactsOpen(false); setPreviewSafe(null); ++documentRequest.current; }} />
+            <ArtifactPanel
+              artifacts={artifacts}
+              preview={preview}
+              project={project}
+              messages={messages}
+              session={session}
+              collab={
+                project?.directory
+                  ? {
+                      api: collab.api,
+                      activeTab: workbenchTab,
+                      tabRevision: workbenchTabRev,
+                      truthVersion: collab.truthVersion,
+                      truthEntries: collab.truthEntries,
+                      activePlan: collab.activePlan,
+                      selectedWorkItemId,
+                      onSelectWorkItem: setSelectedWorkItemId,
+                      busy: collab.collabBusy,
+                      onCreateTruth: async (input) => {
+                        if (!collab.api) return;
+                        await collab.runAction(() => collab.api!.createTruth(input));
+                      },
+                      onUpdateTruth: async (entryId, input) => {
+                        if (!collab.api) return;
+                        await collab.runAction(() =>
+                          collab.api!.updateTruth(entryId, input),
+                        );
+                      },
+                      onArchiveTruth: async (entryId) => {
+                        if (!collab.api) return;
+                        await collab.runAction(() => collab.api!.archiveTruth(entryId));
+                      },
+                    }
+                  : undefined
+              }
+              onOpen={openArtifact}
+              onPreview={setPreviewSafe}
+              onClose={() => { setArtifactsOpen(false); setPreviewSafe(null); ++documentRequest.current; }}
+            />
             </div>
           )}
         </div>

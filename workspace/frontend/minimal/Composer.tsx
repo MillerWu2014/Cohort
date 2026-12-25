@@ -17,6 +17,7 @@ import {
   Paperclip,
   Plus,
   ShieldCheck,
+  Sparkles,
   X,
 } from "lucide-react";
 import { AgentIcon } from "./Brand";
@@ -59,6 +60,8 @@ export const Composer = forwardRef<
     onSend: (text: string, attachments: WorkspaceFile[]) => Promise<boolean>;
     onOpenAgents: () => void;
     onPreview?: (preview: Preview) => void;
+    onStartPlan?: () => void;
+    canStartPlan?: boolean;
   }
 >(function Composer(
   {
@@ -75,6 +78,8 @@ export const Composer = forwardRef<
     onSend,
     onOpenAgents,
     onPreview,
+    onStartPlan,
+    canStartPlan,
   },
   ref,
 ) {
@@ -534,6 +539,17 @@ export const Composer = forwardRef<
               <Paperclip size={16} />
               <span>{t("附件")}</span>
             </button>
+            {onStartPlan && (
+              <button
+                type="button"
+                onClick={onStartPlan}
+                disabled={!client || busy || !canStartPlan}
+                title={t("发起多 Agent 协作计划")}
+              >
+                <Sparkles size={15} />
+                <span>{t("发起计划")}</span>
+              </button>
+            )}
           </div>
           <button
             className="send-button"

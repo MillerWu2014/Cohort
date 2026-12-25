@@ -36,7 +36,17 @@ export function groupTranscript(messages: WorkspaceMessage[]): TranscriptItem[] 
   const items: TranscriptItem[] = [];
   const pending = new Map<string, WorkspaceMessage[]>();
   for (const message of messages) {
-    if (typeof message.metadata?.cancelled_agent === "string") continue;
+    if (
+      typeof message.metadata?.cancelled_agent === "string" ||
+      typeof message.metadata?.stop_requested_agent === "string"
+    )
+      continue;
+    const collab = message.metadata?.collab as Record<string, unknown> | undefined;
+    if (
+      message.messageType === "collab_dispatch" ||
+      collab?.hidden_in_main_stream === true
+    )
+      continue;
     if (isTrace(message)) {
       const existing = pending.get(message.senderName);
       if (existing) existing.push(message);

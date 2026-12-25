@@ -18,6 +18,33 @@ import { memo, useEffect, useRef, useState } from "react";
 import type { Artifact } from "./artifacts";
 import type { FileEntry, Preview } from "./model";
 import type { WorkspaceMessage } from "../lib/types";
+import type { CollabApi } from "./collab/collab-api";
+import type {
+  CollabPlanDetail,
+  TruthEntry,
+  TruthKind,
+  WorkbenchTab,
+} from "./collab/collab-types";
+import { TruthPanel } from "./collab/TruthPanel";
+import { ReviewMatrixPanel } from "./collab/ReviewMatrixPanel";
+
+export interface CollabInspectorProps {
+  api: CollabApi | null;
+  activeTab: WorkbenchTab | null;
+  tabRevision: number;
+  truthVersion: number;
+  truthEntries: TruthEntry[];
+  activePlan: CollabPlanDetail | null;
+  selectedWorkItemId: string | null;
+  onSelectWorkItem: (id: string) => void;
+  busy: boolean;
+  onCreateTruth: (input: { kind: TruthKind; title: string; content: string }) => Promise<void>;
+  onUpdateTruth: (
+    entryId: string,
+    input: { title: string; content: string; create_revision: boolean },
+  ) => Promise<void>;
+  onArchiveTruth: (entryId: string) => Promise<void>;
+}
 
 export const ArtifactPanel = memo(function ArtifactPanel({
   artifacts,
@@ -25,6 +52,7 @@ export const ArtifactPanel = memo(function ArtifactPanel({
   project,
   messages = [],
   session = "",
+  collab,
   onOpen,
   onPreview,
   onClose,
@@ -34,6 +62,7 @@ export const ArtifactPanel = memo(function ArtifactPanel({
   project?: Project;
   messages?: WorkspaceMessage[];
   session?: string;
+  collab?: CollabInspectorProps;
   onOpen: (file: Artifact) => void;
   onPreview?: (preview: Preview) => void;
   onClose: () => void;
@@ -41,8 +70,8 @@ export const ArtifactPanel = memo(function ArtifactPanel({
   const { t } = useI18n();
   const directory = project?.directory || "";
   const local = !!directory && !project?.endpoint && nativeAvailable();
-  const [tab, setTab] = useState<"artifacts" | "files">(
-    preview?.tab || "artifacts",
+  const [tab, setTab] = useState<WorkbenchTab>(
+    collab?.activeTab || preview?.tab || "artifacts",
   );
   const [fileMode, setFileMode] = useState<"all" | "changes">("all");
   const [viewMode, setViewMode] = useState<"diff" | "full">("diff");
@@ -63,6 +92,11 @@ export const ArtifactPanel = memo(function ArtifactPanel({
       ? changes.scopedMap.get(preview.relativePath) ||
         changes.workspaceMap.get(preview.relativePath)
       : undefined;
+
+  useEffect(() => {
+    if (collab?.activeTab) setTab(collab.activeTab);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [collab?.activeTab, collab?.tabRevision]);
 
   useEffect(() => {
     setFolder("");
@@ -170,6 +204,33 @@ export const ArtifactPanel = memo(function ArtifactPanel({
     <aside className="inspector" aria-label={t("产物")}>
       <header>
         <div className="inspector-tabs" role="tablist">
+          {collab && (
+            <>
+              <button
+                type="button"
+                aria-pressed={tab === "truth"}
+                onClick={() => setTab("truth")}
+              >
+                {t("真相")}
+                {collab.truthEntries.length > 0 && (
+                  <span className="inspector-badge">
+                    {collab.truthEntries.length}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                aria-pressed={tab === "review"}
+                onClick={() => setTab("review")}
+              >
+                {t("验收")}
+                {collab.activePlan &&
+                  collab.activePlan.plan.status === "ready_for_acceptance" && (
+                    <span className="inspector-badge">!</span>
+                  )}
+              </button>
+            </>
+          )}
           <button
             type="button"
             aria-pressed={tab === "artifacts"}
@@ -194,6 +255,26 @@ export const ArtifactPanel = memo(function ArtifactPanel({
           <X />
         </IconButton>
       </header>
+
+      {tab === "truth" && collab && (
+        <TruthPanel
+          truthVersion={collab.truthVersion}
+          entries={collab.truthEntries}
+          busy={collab.busy}
+          onCreate={collab.onCreateTruth}
+          onUpdate={collab.onUpdateTruth}
+          onArchive={collab.onArchiveTruth}
+        />
+      )}
+
+      {tab === "review" && collab && (
+        <ReviewMatrixPanel
+          api={collab.api}
+          detail={collab.activePlan}
+          selectedWorkItemId={collab.selectedWorkItemId}
+          onSelectWorkItem={collab.onSelectWorkItem}
+        />
+      )}
 
       {tab === "artifacts" &&
         (artifacts.length ? (
@@ -446,7 +527,8 @@ export const ArtifactPanel = memo(function ArtifactPanel({
         ))}
 
       {note && <p className="muted inspector-empty">{note}</p>}
-      {preview && preview.kind !== "folder" ? (
+      {(tab === "artifacts" || tab === "files") &&
+        (preview && preview.kind !== "folder" ? (
         <>
           <div className="inspector-source">
             <div className="preview-header-row">
@@ -525,7 +607,7 @@ export const ArtifactPanel = memo(function ArtifactPanel({
             changes.scopedChanges.length > 0)) && (
           <p className="muted inspector-empty">{t("选择文件以查看内容")}</p>
         )
-      )}
+      ))}
     </aside>
   );
 });
