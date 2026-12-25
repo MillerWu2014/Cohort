@@ -2038,3 +2038,192 @@ class JamSetupDraft(Base):
     draft = Column(JSONB, nullable=False)
     published_workspace = Column(Text, nullable=True)
     expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
+
+
+# ---------------------------------------------------------------------------
+# Multi-Agent Collaboration V2 (M1+)
+# ---------------------------------------------------------------------------
+
+def _prefixed_id(prefix: str) -> str:
+    return f"{prefix}_{uuid.uuid4().hex}"
+
+
+class ProjectTruthEntry(Base):
+    """Project-scoped Single Source of Truth entry (goal, constraint, decision,
+    glossary, or style guide) injected into every collab Context Pack."""
+    __tablename__ = "project_truth_entries"
+
+    id = Column(Text, primary_key=True, default=lambda: _prefixed_id("tru"))
+    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    kind = Column(Text, nullable=False)                      # goal | constraint | decision | glossary | style_guide
+    title = Column(Text, nullable=False)
+    content = Column(Text, nullable=False)
+    status = Column(Text, nullable=False, default="active", server_default=text("'active'"))  # active | superseded | archived
+    version = Column(Integer, nullable=False, default=1, server_default=text("1"))
+    supersedes_id = Column(Text, nullable=True)
+    source_plan_id = Column(Text, nullable=True)
+    source_event_id = Column(Text, nullable=True)
+    confirmed_by = Column(Text, nullable=False)
+    confirmed_at = Column(DateTime(timezone=True), nullable=False, default=_now, server_default=text("NOW()"))
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now, server_default=text("NOW()"))
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=_now, onupdate=_now, server_default=text("NOW()"))
+
+    __table_args__ = (
+        Index("idx_project_truth_ws_status_kind", "workspace_id", "status", "kind"),
+    )
+
+
+class CollabPlan(Base):
+    """A goal-driven multi-agent collaboration plan anchored to a project channel."""
+    __tablename__ = "collab_plans"
+
+    id = Column(Text, primary_key=True, default=lambda: _prefixed_id("pln"))
+    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    channel_name = Column(Text, nullable=False)
+    title = Column(Text, nullable=False)
+    goal_text = Column(Text, nullable=False)
+    # draft | approved | running | needs_human | ready_for_acceptance | accepted | cancelled
+    status = Column(Text, nullable=False, default="draft", server_default=text("'draft'"))
+    planner_agent = Column(Text, nullable=True)
+    rework_limit = Column(Integer, nullable=False, default=1, server_default=text("1"))
+    max_concurrency = Column(Integer, nullable=False, default=1, server_default=text("1"))
+    truth_snapshot_version = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    owner_email = Column(Text, nullable=False, default="local@localhost", server_default=text("'local@localhost'"))
+    root_event_id = Column(Text, nullable=True)
+    final_artifact_file_id = Column(Text, nullable=True)
+    exported_relative_path = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now, server_default=text("NOW()"))
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=_now, onupdate=_now, server_default=text("NOW()"))
+
+    work_items = relationship("CollabWorkItem", back_populates="plan", cascade="all, delete-orphan", order_by="CollabWorkItem.position")
+    escalations = relationship("CollabEscalation", back_populates="plan", cascade="all, delete-orphan")
+
+    __table_args__ = (
+        Index("idx_collab_plans_ws_channel_status", "workspace_id", "channel_name", "status"),
+    )
+
+
+class CollabWorkItem(Base):
+    """A single scoped unit of execution and independent review inside a CollabPlan."""
+    __tablename__ = "collab_work_items"
+
+    id = Column(Text, primary_key=True, default=lambda: _prefixed_id("wi"))
+    plan_id = Column(Text, ForeignKey("collab_plans.id", ondelete="CASCADE"), nullable=False)
+    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    position = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    title = Column(Text, nullable=False)
+    objective = Column(Text, nullable=False)
+    role = Column(Text, nullable=False, default="execute", server_default=text("'execute'"))  # execute | synthesize
+    depends_on = Column(JSONB, nullable=False, default=list, server_default=text("'[]'"))
+    executor_agent = Column(Text, nullable=False)
+    reviewer_agent = Column(Text, nullable=True)
+    owner_email = Column(Text, nullable=False, default="local@localhost", server_default=text("'local@localhost'"))
+    input_file_ids = Column(JSONB, nullable=False, default=list, server_default=text("'[]'"))
+    input_paths = Column(JSONB, nullable=False, default=list, server_default=text("'[]'"))
+    acceptance_criteria = Column(JSONB, nullable=False, default=list, server_default=text("'[]'"))
+    # draft | queued | working | in_review | revising | needs_human | verified | accepted | failed | cancelled
+    status = Column(Text, nullable=False, default="draft", server_default=text("'draft'"))
+    rework_count = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    rework_limit = Column(Integer, nullable=False, default=1, server_default=text("1"))
+    latest_draft_version = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    latest_draft_file_id = Column(Text, nullable=True)
+    latest_verdict_id = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now, server_default=text("NOW()"))
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=_now, onupdate=_now, server_default=text("NOW()"))
+
+    plan = relationship("CollabPlan", back_populates="work_items")
+    runs = relationship("CollabRun", back_populates="work_item", cascade="all, delete-orphan", order_by="CollabRun.started_at")
+    reviews = relationship("CollabReview", back_populates="work_item", cascade="all, delete-orphan", order_by="CollabReview.created_at")
+
+    __table_args__ = (
+        Index("idx_collab_work_items_plan_pos", "plan_id", "position"),
+        Index("idx_collab_work_items_ws_status", "workspace_id", "status"),
+    )
+
+
+class CollabRun(Base):
+    """One concrete dispatch/execution/review/revision attempt for a plan or work item."""
+    __tablename__ = "collab_runs"
+
+    id = Column(Text, primary_key=True, default=lambda: _prefixed_id("run"))
+    plan_id = Column(Text, ForeignKey("collab_plans.id", ondelete="CASCADE"), nullable=False)
+    work_item_id = Column(Text, ForeignKey("collab_work_items.id", ondelete="CASCADE"), nullable=True)
+    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    run_kind = Column(Text, nullable=False)                  # plan | execute | review | revise
+    attempt = Column(Integer, nullable=False, default=1, server_default=text("1"))
+    agent_name = Column(Text, nullable=False)
+    trigger_event_id = Column(Text, nullable=True)
+    reply_event_id = Column(Text, nullable=True)
+    handoff_payload = Column(JSONB, nullable=True)
+    context_pack_meta = Column(JSONB, nullable=True)
+    # queued | working | completed | failed | stop_requested | cancelled
+    status = Column(Text, nullable=False, default="queued", server_default=text("'queued'"))
+    output_file_id = Column(Text, nullable=True)
+    output_version = Column(Integer, nullable=True)
+    summary = Column(Text, nullable=True)
+    assumptions = Column(JSONB, nullable=False, default=list, server_default=text("'[]'"))
+    truth_candidates = Column(JSONB, nullable=False, default=list, server_default=text("'[]'"))
+    error_message = Column(Text, nullable=True)
+    started_at = Column(DateTime(timezone=True), nullable=False, default=_now, server_default=text("NOW()"))
+    finished_at = Column(DateTime(timezone=True), nullable=True)
+
+    work_item = relationship("CollabWorkItem", back_populates="runs")
+
+    __table_args__ = (
+        Index("idx_collab_runs_plan_item_started", "plan_id", "work_item_id", "started_at"),
+        Index("idx_collab_runs_trigger_event", "trigger_event_id"),
+    )
+
+
+class CollabReview(Base):
+    """Structured review verdict bound to a specific draft file version."""
+    __tablename__ = "collab_reviews"
+
+    id = Column(Text, primary_key=True, default=lambda: _prefixed_id("rev"))
+    plan_id = Column(Text, ForeignKey("collab_plans.id", ondelete="CASCADE"), nullable=False)
+    work_item_id = Column(Text, ForeignKey("collab_work_items.id", ondelete="CASCADE"), nullable=False)
+    run_id = Column(Text, ForeignKey("collab_runs.id", ondelete="CASCADE"), nullable=False)
+    reviewed_file_id = Column(Text, nullable=False)
+    reviewed_version = Column(Integer, nullable=False)
+    reviewer_agent = Column(Text, nullable=False)
+    verdict = Column(Text, nullable=False)                   # PASS | NEEDS_REVISION | ESCALATE_CONFLICT
+    criteria_results = Column(JSONB, nullable=False, default=list, server_default=text("'[]'"))
+    blocking_issues = Column(JSONB, nullable=False, default=list, server_default=text("'[]'"))
+    non_blocking_suggestions = Column(JSONB, nullable=False, default=list, server_default=text("'[]'"))
+    conflict_points = Column(JSONB, nullable=False, default=list, server_default=text("'[]'"))
+    is_stale = Column(Boolean, nullable=False, default=False, server_default=text("FALSE"))
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now, server_default=text("NOW()"))
+
+    work_item = relationship("CollabWorkItem", back_populates="reviews")
+
+    __table_args__ = (
+        Index("idx_collab_reviews_work_item", "work_item_id", "created_at"),
+    )
+
+
+class CollabEscalation(Base):
+    """Gate 2 human decision / approval card when conflict, permission breach,
+    rework limit exhaustion, missing input, or unrecoverable agent error occurs."""
+    __tablename__ = "collab_escalations"
+
+    id = Column(Text, primary_key=True, default=lambda: _prefixed_id("esc"))
+    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    plan_id = Column(Text, ForeignKey("collab_plans.id", ondelete="CASCADE"), nullable=False)
+    work_item_id = Column(Text, ForeignKey("collab_work_items.id", ondelete="SET NULL"), nullable=True)
+    run_id = Column(Text, ForeignKey("collab_runs.id", ondelete="SET NULL"), nullable=True)
+    kind = Column(Text, nullable=False)                      # conflict | permission | rework_exceeded | missing_input | agent_error
+    status = Column(Text, nullable=False, default="open", server_default=text("'open'"))  # open | resolved | dismissed
+    title = Column(Text, nullable=False)
+    summary = Column(Text, nullable=False)
+    positions = Column(JSONB, nullable=False, default=list, server_default=text("'[]'"))
+    options = Column(JSONB, nullable=False, default=list, server_default=text("'[]'"))
+    resolution = Column(JSONB, nullable=True)
+    resolved_by = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now, server_default=text("NOW()"))
+    resolved_at = Column(DateTime(timezone=True), nullable=True)
+
+    plan = relationship("CollabPlan", back_populates="escalations")
+
+    __table_args__ = (
+        Index("idx_collab_escalations_ws_status", "workspace_id", "status", "created_at"),
+    )
