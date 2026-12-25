@@ -25,7 +25,7 @@ function extractAgentLinkedFiles(
   for (const match of content.matchAll(MD_LINK_RE)) {
     const href = match[1];
     if (!href) continue;
-    const link = documentLink(href, "http://127.0.0.1:18765");
+    const link = documentLink(href, "http://127.0.0.1:18766");
     if (!link || link.fileId) continue;
     const rel = projectRelativePath(root, link.path);
     if (!rel || rel.endsWith("/")) continue;

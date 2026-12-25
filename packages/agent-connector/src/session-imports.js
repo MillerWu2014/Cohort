@@ -25,7 +25,7 @@ const path = require('path');
 // eslint-disable-next-line no-unused-vars
 function importsFile(workspaceId, agentName) {
   const safe = (v) => String(v || '').replace(/[^A-Za-z0-9_.-]/g, '_');
-  return path.join(os.homedir(), '.teams', 'sessions', `imports_${safe(agentName)}.json`);
+  return path.join(require('./storage-home.cjs').teamsRoot(), 'sessions', `imports_${safe(agentName)}.json`);
 }
 
 function readAll(workspaceId, agentName) {
@@ -55,7 +55,7 @@ function pendingImport(workspaceId, agentName, channel, type) {
 // Copies the adapters make to continue an import (a Codex rollout under a new
 // id lands in the same sessions folder): kept out of the import picker.
 function copiesFile() {
-  return path.join(os.homedir(), '.teams', 'sessions', 'import-copies.json');
+  return path.join(require('./storage-home.cjs').teamsRoot(), 'sessions', 'import-copies.json');
 }
 
 function copiedIds() {

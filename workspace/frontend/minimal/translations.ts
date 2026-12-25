@@ -211,8 +211,15 @@ export const english: Record<string, string> = {
 
   新会话: "New chat",
   我: "Me",
-  自由对话: "Quick chat",
+  自由对话: "Conversations",
   新建项目: "New project",
+  项目: "Projects",
+  项目排序与更多: "Sort projects & more",
+  按最近活跃排序: "Sort by recent activity",
+  按名称排序: "Sort by name",
+  在此项目中新建会话: "New conversation in this project",
+  暂无会话: "No conversations yet",
+  "点击 + 绑定项目目录": "Click + to bind a project folder",
   工作上下文: "Workspace context",
   新建自由对话: "New quick chat",
   加入局域网会话: "Join a LAN conversation",
@@ -255,7 +262,7 @@ export const english: Record<string, string> = {
     "Bind a directory and agents work in that folder.",
   "此项目在另一台电脑上，名称和目录只可查看。":
     "This project lives on another computer. Its name and directory can only be viewed.",
-  "自由对话 · .teams": "Quick chat · .teams",
+  "自由对话 · .teams-v2": "Quick chat · .teams-v2",
   转为项目: "Convert to project",
   局域网邀请: "LAN invitation",
   产物预览: "Artifact preview",
@@ -293,8 +300,8 @@ export const english: Record<string, string> = {
   产物: "Artifacts",
   "点击消息中的附件，或在文件页选择文件预览。":
     "Select an attachment in a message, or a file in Files, to preview it.",
-  "本地 API 未连接 · 127.0.0.1:18765":
-    "Local API disconnected · 127.0.0.1:18765",
+  "本地 API 未连接 · 127.0.0.1:18766":
+    "Local API disconnected · 127.0.0.1:18766",
   重新连接: "Reconnect",
   关闭错误: "Dismiss error",
   正在打开工作台: "Opening workspace",
@@ -515,8 +522,8 @@ export const english: Record<string, string> = {
   邀请已复制: "Invitation copied",
   本机连接器与服务: "Local Connector & services",
   "本地 API": "Local API",
-  "127.0.0.1:18765 · 项目与消息服务":
-    "127.0.0.1:18765 · Project and messaging service",
+  "127.0.0.1:18766 · 项目与消息服务":
+    "127.0.0.1:18766 · Project and messaging service",
   可用: "Available",
   未连接: "Disconnected",
   运行本机智能体: "Run local agents",
@@ -531,7 +538,7 @@ export const english: Record<string, string> = {
   浅色: "Light",
   深色: "Dark",
   跟随系统: "System",
-  "开机时启动 AgentTeams": "Start AgentTeams at login",
+  "开机时启动 AgentTeams V2": "Start AgentTeams V2 at login",
   开机自启: "Start at login",
   关闭窗口时最小化到系统托盘:
     "Minimize to the system tray when closing the window",
@@ -546,7 +553,7 @@ export const english: Record<string, string> = {
   生成设备配对码: "Generate device pairing code",
   "在远程电脑上使用 Agent Connector，指定本机局域网 API 地址后输入配对码。":
     "On the remote computer, point Agent Connector at this host's LAN API address, then enter the pairing code.",
-  "--endpoint http://主机局域网IP:18765": "--endpoint http://HOST_LAN_IP:18765",
+  "--endpoint http://主机局域网IP:18766": "--endpoint http://HOST_LAN_IP:18766",
   新建定时任务: "New routine",
   "按本机时区运行，并在新会话中保留结果。":
     "Runs in the host's time zone and keeps results in a new conversation.",

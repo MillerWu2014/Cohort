@@ -168,7 +168,7 @@ class KimiAdapter extends LlmDirectAdapter {
     this._watchdogMax = WATCHDOG_MAX;
     this._watchdogToolMax = WATCHDOG_TOOL_MAX;
     this._sessionsFile = path.join(
-      os.homedir(), '.teams', 'sessions',
+      require('../storage-home.cjs').teamsRoot(), 'sessions',
       `${this.workspaceId}_${this.agentName}_kimi.json`,
     );
     this._loadSessions();

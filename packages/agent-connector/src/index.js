@@ -30,9 +30,7 @@ class AgentConnector {
   }
 
   static defaultConfigDir() {
-    const os = require('os');
-    const path = require('path');
-    return path.join(os.homedir(), '.teams');
+    return require('./storage-home.cjs').teamsRoot();
   }
 
   // -- Registry --

@@ -112,7 +112,7 @@ class CommandCodeAdapter extends BaseAdapter {
     this._channelProcesses = {};
     this._stoppingChannels = new Set();
     this._sessionsFile = path.join(
-      os.homedir(), '.teams', 'sessions',
+      require('../storage-home.cjs').teamsRoot(), 'sessions',
       `${this.workspaceId}_${this.agentName}_commandcode.json`,
     );
     this._versionProbe = null; // { at, bin, version, supported }
@@ -440,7 +440,7 @@ class CommandCodeAdapter extends BaseAdapter {
     try {
       const skillName = workspaceSkillName(this.agentName);
       const root = path.join(
-        os.homedir(), '.teams', 'commandcode-skills',
+        require('../storage-home.cjs').teamsRoot(), 'commandcode-skills',
         `${this.workspaceId}_${this.agentName}`.replace(/[^A-Za-z0-9._-]/g, '_'),
       );
       const skillDir = path.join(root, skillName);

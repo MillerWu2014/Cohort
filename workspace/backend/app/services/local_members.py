@@ -127,5 +127,6 @@ def lan_host() -> str:
 
 def project_join_url(token: str) -> str:
     port = os.environ.get("LOCAL_WORKSPACE_PORT", "18765")
+    scheme = os.environ.get("LOCAL_APP_SCHEME", "agentteams")
     query = urlencode({"host": lan_host(), "port": port, "code": token})
-    return f"agentteams://join?{query}"
+    return f"{scheme}://join?{query}"

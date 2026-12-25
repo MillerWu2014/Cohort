@@ -134,7 +134,7 @@ class ClaudeAdapter extends BaseAdapter {
     this._WATCHDOG_INTERVAL_MS = 15_000; // 15s between checks
     this._WATCHDOG_MAX_TIMEOUTS = 20;    // 20 * 15s = 5 min of silence → kill
     this._sessionsFile = path.join(
-      os.homedir(), '.teams', 'sessions',
+      require('../storage-home.cjs').teamsRoot(), 'sessions',
       `${this.workspaceId}_${this.agentName}.json`
     );
     this._loadSessions();
@@ -215,7 +215,7 @@ class ClaudeAdapter extends BaseAdapter {
         const path = require('path');
         const os = require('os');
         const fs = require('fs');
-        const cmdFile = path.join(os.homedir(), '.teams', 'daemon.cmd');
+        const cmdFile = path.join(require('../storage-home.cjs').teamsRoot(), 'daemon.cmd');
         fs.writeFileSync(cmdFile, `restart:${this.agentName}\n`);
         this._log(`Restart: requested daemon bounce for agent=${this.agentName}`);
       } catch (e) {
@@ -800,7 +800,7 @@ class ClaudeAdapter extends BaseAdapter {
     };
 
     // Write MCP config to temp file (avoids cmd.exe JSON quoting issues)
-    const mcpDir = path.join(os.homedir(), '.teams', 'mcp-configs');
+    const mcpDir = path.join(require('../storage-home.cjs').teamsRoot(), 'mcp-configs');
     fs.mkdirSync(mcpDir, { recursive: true });
     const mcpFile = path.join(mcpDir, `mcp-${Date.now()}-${Math.random().toString(36).slice(2)}.json`);
     fs.writeFileSync(mcpFile, JSON.stringify(mcpConfig));

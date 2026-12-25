@@ -1090,7 +1090,7 @@ function getCorePrefix() {
  */
 function defaultAgentWorkdir(agentName) {
   const safe = String(agentName || 'default').replace(/[^A-Za-z0-9._-]/g, '_') || 'default';
-  const dir = path.join(os.homedir(), '.teams', 'workspaces', safe);
+  const dir = path.join(require('./storage-home.cjs').teamsRoot(), 'workspaces', safe);
   try { fs.mkdirSync(dir, { recursive: true }); } catch {}
   return dir;
 }

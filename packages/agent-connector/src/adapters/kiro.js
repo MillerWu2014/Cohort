@@ -117,7 +117,7 @@ class KiroAdapter extends BaseAdapter {
     // channel → { proc, client, sessionId, settled }
     this._channelRuns = {};
     this._sessionsFile = path.join(
-      os.homedir(), '.teams', 'sessions',
+      require('../storage-home.cjs').teamsRoot(), 'sessions',
       `${this.workspaceId}_${this.agentName}_kiro.json`,
     );
     this._isWindows = IS_WINDOWS;

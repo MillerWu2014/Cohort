@@ -113,7 +113,7 @@ class QoderAdapter extends BaseAdapter {
     this._channelProcesses = {};
     this._stoppingChannels = new Set();
     this._sessionsFile = path.join(
-      os.homedir(), '.teams', 'sessions',
+      require('../storage-home.cjs').teamsRoot(), 'sessions',
       `${this.workspaceId}_${this.agentName}_${this.edition.type}.json`,
     );
     this._isWindows = IS_WINDOWS;
@@ -467,7 +467,7 @@ class QoderAdapter extends BaseAdapter {
         },
       };
 
-      const dir = path.join(os.homedir(), '.teams', 'mcp-configs');
+      const dir = path.join(require('../storage-home.cjs').teamsRoot(), 'mcp-configs');
       fs.mkdirSync(dir, { recursive: true });
       const file = path.join(dir, `${this.edition.type}-${Date.now()}-${Math.random().toString(36).slice(2)}.json`);
       fs.writeFileSync(file, JSON.stringify(config), { mode: 0o600 });

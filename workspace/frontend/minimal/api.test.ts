@@ -2,15 +2,15 @@ import { describe, expect, it, vi, afterEach } from "vitest";
 import { parseInvite, projectApi } from "./api";
 afterEach(() => vi.unstubAllGlobals());
 describe("LAN conversation invitations", () => {
-  it.each(["agentteams", "openagents"])(
+  it.each(["agentteams-v2", "agentteams", "openagents"])(
     "accepts %s invitations and keeps the code separate from the endpoint",
     (scheme) => {
       expect(
         parseInvite(
-          `${scheme}://join?host=192.168.1.24&port=18765&code=abcdefghijklmnop`,
+          `${scheme}://join?host=192.168.1.24&port=18766&code=abcdefghijklmnop`,
         ),
       ).toEqual({
-        endpoint: "http://192.168.1.24:18765",
+        endpoint: "http://192.168.1.24:18766",
         code: "abcdefghijklmnop",
       });
     },

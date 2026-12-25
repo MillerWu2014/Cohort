@@ -13,8 +13,12 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 
-const NODE_DIR = path.join(os.homedir(), '.teams');
+const { teamsRoot } = require('./storage-home.cjs');
+
+const NODE_DIR = teamsRoot();
 const NODE_FILE = path.join(NODE_DIR, 'node.json');
+function nodeDir() { return teamsRoot(); }
+function nodeFile() { return path.join(nodeDir(), 'node.json'); }
 
 /**
  * The record on disk: null when there is no file, and a throw when there is
@@ -26,7 +30,7 @@ const NODE_FILE = path.join(NODE_DIR, 'node.json');
 function readNode() {
   let raw;
   try {
-    raw = fs.readFileSync(NODE_FILE, 'utf-8');
+    raw = fs.readFileSync(nodeFile(), 'utf-8');
   } catch (err) {
     if (err && err.code === 'ENOENT') return null;
     throw err;
@@ -45,17 +49,19 @@ function loadNode() {
  */
 function saveNode(data) {
   try {
-    fs.mkdirSync(NODE_DIR, { recursive: true });
-    const tmp = `${NODE_FILE}.${process.pid}.tmp`;
+    const dir = nodeDir();
+    const file = path.join(dir, 'node.json');
+    fs.mkdirSync(dir, { recursive: true });
+    const tmp = `${file}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o600 });  // holds the workspace token
     try {
-      fs.renameSync(tmp, NODE_FILE);
+      fs.renameSync(tmp, file);
     } catch {
       // Windows refuses the rename while another process holds the target.
       try { fs.unlinkSync(tmp); } catch {}
-      fs.writeFileSync(NODE_FILE, JSON.stringify(data, null, 2));
+      fs.writeFileSync(file, JSON.stringify(data, null, 2));
     }
-    try { fs.chmodSync(NODE_FILE, 0o600); } catch {}
+    try { fs.chmodSync(file, 0o600); } catch {}
   } catch {}
 }
 

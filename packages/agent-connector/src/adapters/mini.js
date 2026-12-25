@@ -162,7 +162,7 @@ class MiniSweAgentAdapter extends BaseAdapter {
 
     // Per-run trajectory files live here, never in the project directory.
     this._sessionsDir = path.join(
-      os.homedir(), '.teams', 'sessions', 'mini-swe-agent',
+      require('../storage-home.cjs').teamsRoot(), 'sessions', 'mini-swe-agent',
       `${this.workspaceId}_${this.agentName}`,
     );
 

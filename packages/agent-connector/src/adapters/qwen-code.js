@@ -112,7 +112,7 @@ class QwenCodeAdapter extends BaseAdapter {
     this._channelProcesses = {};
     this._stoppingChannels = new Set();
     this._sessionsFile = path.join(
-      os.homedir(), '.teams', 'sessions',
+      require('../storage-home.cjs').teamsRoot(), 'sessions',
       `${this.workspaceId}_${this.agentName}_qwen-code.json`,
     );
     this._isWindows = IS_WINDOWS;
@@ -545,7 +545,7 @@ class QwenCodeAdapter extends BaseAdapter {
    * adapter's settings are worth less than an administrator's.
    */
   _writeSystemDefaults() {
-    const target = path.join(os.homedir(), '.teams', 'qwen-code', 'system-defaults.json');
+    const target = path.join(require('../storage-home.cjs').teamsRoot(), 'qwen-code', 'system-defaults.json');
     try {
       let existing = null;
       const source = qwenSystemDefaultsSource(this.agentEnv, process.platform);
@@ -591,7 +591,7 @@ class QwenCodeAdapter extends BaseAdapter {
     // System settings outrank user/project settings. null clears the map;
     // an empty object would merge the saved providers back into this run.
     const settings = { ...existing, modelProviders: null };
-    const dir = path.join(os.homedir(), '.teams', 'qwen-code', 'run-settings');
+    const dir = path.join(require('../storage-home.cjs').teamsRoot(), 'qwen-code', 'run-settings');
     fs.mkdirSync(dir, { recursive: true });
     const file = path.join(dir, `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.json`);
     fs.writeFileSync(file, JSON.stringify(settings), { mode: 0o600 });
@@ -640,7 +640,7 @@ class QwenCodeAdapter extends BaseAdapter {
         },
       };
 
-      const dir = path.join(os.homedir(), '.teams', 'mcp-configs');
+      const dir = path.join(require('../storage-home.cjs').teamsRoot(), 'mcp-configs');
       fs.mkdirSync(dir, { recursive: true });
       const file = path.join(dir, `qwen-code-${Date.now()}-${Math.random().toString(36).slice(2)}.json`);
       fs.writeFileSync(file, JSON.stringify(config), { mode: 0o600 });

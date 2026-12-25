@@ -118,7 +118,7 @@ class OpenClawAdapter extends BaseAdapter {
     this.openclawAgentId = opts.openclawAgentId || 'main';
     this.agentEnv = OpenClawAdapter.instanceEnv(this.agentName, this.agentEnv, opts.configDir);
     this._openclawStateDir = this.agentEnv.OPENCLAW_STATE_DIR || OPENCLAW_STATE_DIR;
-    this._historyDirectory = path.join(os.homedir(), '.teams', 'sessions', 'openclaw-history');
+    this._historyDirectory = path.join(require('../storage-home.cjs').teamsRoot(), 'sessions', 'openclaw-history');
     // Rebuild from this instance's saved env on startup as well as on save:
     // older launchers persisted separate keys but overwrote one native config.
     OpenClawAdapter.configureNativeAuth(this.agentEnv, { agentId: this.openclawAgentId });

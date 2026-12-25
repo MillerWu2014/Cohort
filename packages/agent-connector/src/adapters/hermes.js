@@ -151,7 +151,7 @@ class HermesAdapter extends BaseAdapter {
     // { bin, ok }: whether the resolved hermes reads PREFILL_ENV.
     this._prefillEnvSupport = null;
     this._sessionsFile = path.join(
-      os.homedir(), '.teams', 'sessions',
+      require('../storage-home.cjs').teamsRoot(), 'sessions',
       `${this.workspaceId}_${this.agentName}_hermes.json`,
     );
     this._loadSessions();

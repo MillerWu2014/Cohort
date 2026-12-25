@@ -303,7 +303,7 @@ export class CollabApi {
     if (this.token) h["X-Workspace-Token"] = this.token;
     if (this.bearer) h["Authorization"] = `Bearer ${this.bearer}`;
     const res = await fetch(
-      `${this.baseUrl}/v1/files/${encodeURIComponent(fileId)}/content?network=${encodeURIComponent(this.network)}`,
+      `${this.baseUrl}/v1/files/${encodeURIComponent(fileId)}?network=${encodeURIComponent(this.network)}`,
       { headers: h, signal: AbortSignal.timeout(15_000) },
     );
     if (!res.ok) throw new Error(`Failed to read draft (${res.status})`);

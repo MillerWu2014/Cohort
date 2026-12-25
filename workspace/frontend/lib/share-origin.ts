@@ -1,4 +1,4 @@
-const LOCAL_ORIGIN = 'http://127.0.0.1:18765';
+const LOCAL_ORIGIN = 'http://127.0.0.1:18766';
 
 /**
  * The origin a link has to carry to open anywhere but this page — a QR code a

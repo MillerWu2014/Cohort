@@ -584,7 +584,7 @@ export function SettingsModal({
           <div className="setting-row">
             <div>
               <strong>{t("本地 API")}</strong>
-              <small>{t("127.0.0.1:18765 · 项目与消息服务")}</small>
+              <small>{t("127.0.0.1:18766 · 项目与消息服务")}</small>
             </div>
             <span className={`state-label ${apiOnline ? "success" : ""}`}>
               {apiOnline ? t("可用") : t("未连接")}
@@ -645,7 +645,7 @@ export function SettingsModal({
             </select>
           </div>
           <div className="setting-row">
-            <strong>{t("开机时启动 AgentTeams")}</strong>
+            <strong>{t("开机时启动 AgentTeams V2")}</strong>
             <Toggle
               label={t("开机自启")}
               checked={autostart}
@@ -740,7 +740,7 @@ export function PairModal({
             </p>
             <code className="pair-command">
               agent-connector device connect {code}
-              {" " + t("--endpoint http://主机局域网IP:18765") + " "}
+              {" " + t("--endpoint http://主机局域网IP:18766") + " "}
             </code>
           </>
         )}
@@ -920,7 +920,7 @@ export function JoinModal({
               setUrl(e.target.value);
               setInfo(null);
             }}
-            placeholder="agentteams://join?host=…"
+            placeholder="agentteams-v2://join?host=…"
           />
         </label>
         <button

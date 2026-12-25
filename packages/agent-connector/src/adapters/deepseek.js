@@ -199,7 +199,7 @@ class DeepSeekAdapter extends BaseAdapter {
     // sessions and settings. The name carries a hash so two agents whose ids
     // slug identically still get separate homes.
     this._dshHome = path.join(
-      os.homedir(), '.teams', 'dsh-homes',
+      require('../storage-home.cjs').teamsRoot(), 'dsh-homes',
       safeDshHomeName(this.workspaceId, this.agentName),
     );
     this._patchFile = path.join(this._dshHome, 'openagents.patch.yml');

@@ -22,7 +22,12 @@ const {
   agentCredentials,
 } = require("./desktop-credentials.cjs");
 const overrides = require("./desktop-auth-fields.json");
-const ENDPOINT = "http://127.0.0.1:18765";
+const ENDPOINT = (
+  process.env.OPENAGENTS_ENDPOINT || "http://127.0.0.1:18766"
+).replace(/\/+$/, "");
+const TEAMS_ROOT = process.env.OPENAGENTS_TEAMS_ROOT
+  ? path.resolve(process.env.OPENAGENTS_TEAMS_ROOT)
+  : path.join(os.homedir(), ".teams-v2");
 const ORDER = [
   "codex",
   "claude",
@@ -157,7 +162,7 @@ async function projectFor(payload) {
   const rows = (await response.json()).data;
   const project = rows.find((p) => p.slug === payload.project?.slug);
   if (!project) throw new Error("项目不存在");
-  const directory = project.directory || path.join(os.homedir(), ".teams");
+  const directory = project.directory || TEAMS_ROOT;
   if (!project.directory) fs.mkdirSync(directory, { recursive: true });
   if (!fs.statSync(directory).isDirectory())
     throw new Error("工作路径不是目录");
@@ -265,11 +270,10 @@ async function execute(action, payload = {}) {
       throw new Error("项目目录已变更，请刷新项目");
     return require("./desktop-changes.cjs").changes(project.directory, payload);
   }
-  if (!process.env.OPENAGENTS_DESKTOP_CONFIG) require("./storage-home.cjs").migrateStorage();
   const connector = new AgentConnector({
     configDir:
       process.env.OPENAGENTS_DESKTOP_CONFIG ||
-      path.join(os.homedir(), ".teams", "desktop-local"),
+      path.join(TEAMS_ROOT, "desktop-local"),
     workspaceEndpoint: ENDPOINT,
     registryUrl: `${ENDPOINT}/v1/agent-registry`,
   });
@@ -280,7 +284,7 @@ async function execute(action, payload = {}) {
     return;
   }
   if (action === "daemon-status") return { running: daemonRunning(connector) };
-  const defaultDirectory = path.join(os.homedir(), ".teams");
+  const defaultDirectory = TEAMS_ROOT;
   if (action === "status" || action === "catalog") {
     const running = daemonRunning(connector),
       configured = connector.config.getAgents();

@@ -113,7 +113,7 @@ class CodeBuddyAdapter extends BaseAdapter {
     this._channelProcesses = {};
     this._stoppingChannels = new Set();
     this._sessionsFile = path.join(
-      os.homedir(), '.teams', 'sessions',
+      require('../storage-home.cjs').teamsRoot(), 'sessions',
       `${this.workspaceId}_${this.agentName}_codebuddy.json`,
     );
     this._versionProbe = null; // { at, bin, version, supported }
@@ -478,7 +478,7 @@ class CodeBuddyAdapter extends BaseAdapter {
         },
       };
 
-      const dir = path.join(os.homedir(), '.teams', 'mcp-configs');
+      const dir = path.join(require('../storage-home.cjs').teamsRoot(), 'mcp-configs');
       fs.mkdirSync(dir, { recursive: true });
       const file = path.join(dir, `codebuddy-${Date.now()}-${Math.random().toString(36).slice(2)}.json`);
       fs.writeFileSync(file, JSON.stringify(config), { mode: 0o600 });

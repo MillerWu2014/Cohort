@@ -79,7 +79,7 @@ class AmpAdapter extends BaseAdapter {
     this._stoppingChannels = new Set();
 
     this._sessionsFile = path.join(
-      os.homedir(), '.teams', 'sessions',
+      require('../storage-home.cjs').teamsRoot(), 'sessions',
       `${this.workspaceId}_${this.agentName}_amp.json`,
     );
     this._loadSessions();

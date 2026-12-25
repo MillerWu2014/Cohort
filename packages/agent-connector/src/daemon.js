@@ -215,7 +215,7 @@ class Daemon {
   // calls, and reported per agent on the node heartbeat's roster.
 
   _probesFile() {
-    return path.join(os.homedir(), '.teams', 'probes.json');
+    return path.join(require('./storage-home.cjs').teamsRoot(), 'probes.json');
   }
 
   _loadProbes() {
@@ -1248,7 +1248,7 @@ async _runNodeCommand(n, cmd) {
         // stored as typed, it resolved against the daemon's cwd and every run
         // failed (see resolveAgentWorkdir).
         let workingDir = resolveAgentWorkdir(args.workingDir);
-        if (!workingDir) workingDir = path.join(os.homedir(), '.teams', 'agents', name);
+        if (!workingDir) workingDir = path.join(require('./storage-home.cjs').teamsRoot(), 'agents', name);
         try { fs.mkdirSync(workingDir, { recursive: true }); } catch {}
         const r1 = await this._runAgn(['create', name, '--type', type, '--install', '--path', workingDir]);
         if (r1.code !== 0) throw new Error(r1.stderr || r1.stdout || 'create failed');

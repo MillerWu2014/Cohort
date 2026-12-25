@@ -202,14 +202,14 @@ class PiAdapter extends BaseAdapter {
     this._stoppingChannels = new Set();
 
     this._sessionsFile = path.join(
-      os.homedir(), '.teams', 'sessions',
+      require('../storage-home.cjs').teamsRoot(), 'sessions',
       `${this.workspaceId}_${this.agentName}_pi.json`,
     );
     // Pi sessions live under OpenAgents' own data tree, NOT in the user's
     // project and NOT in the shared ~/.pi/agent/sessions — one directory per
     // (workspace, agent) so two agents can never read each other's transcripts.
     this._sessionDir = path.join(
-      os.homedir(), '.teams', 'pi-sessions',
+      require('../storage-home.cjs').teamsRoot(), 'pi-sessions',
       `${PiAdapter._safe(this.workspaceId)}_${PiAdapter._safe(this.agentName)}`,
     );
     this._piBin = null;

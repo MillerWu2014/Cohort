@@ -578,7 +578,7 @@ export const Composer = forwardRef<
             <ShieldCheck size={11} />
             <span>
               {" " + t("默认工作目录：")}
-              {device?.defaultDirectory || ".teams"}
+              {device?.defaultDirectory || ".teams-v2"}
             </span>
           </>
         )}

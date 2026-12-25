@@ -261,7 +261,7 @@ class AiderAdapter extends BaseAdapter {
     this._gitExcludeDone = new Set();
 
     this._sessionsDir = path.join(
-      os.homedir(), '.teams', 'sessions', 'aider',
+      require('../storage-home.cjs').teamsRoot(), 'sessions', 'aider',
       `${this.workspaceId}_${this.agentName}`,
     );
 

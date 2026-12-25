@@ -2,7 +2,7 @@ import { translate } from "./language";
 const t = (text: string, values?: Record<string, unknown>) =>
   translate(text, undefined, values);
 import { WorkspaceApi } from "../lib/api";
-export const API_BASE = "http://127.0.0.1:18765";
+export const API_BASE = "http://127.0.0.1:18766";
 export interface Project {
   slug: string;
   name: string;
@@ -86,14 +86,14 @@ export function parseInvite(value: string): {
 } {
   const url = new URL(value);
   if (
-    !["agentteams:", "openagents:"].includes(url.protocol) ||
+    !["agentteams-v2:", "agentteams:", "openagents:"].includes(url.protocol) ||
     url.hostname !== "join"
   )
     throw new Error(
       t("\u4E0D\u662F\u6709\u6548\u7684\u9879\u76EE\u4F1A\u8BDD\u9080\u8BF7"),
     );
   const host = url.searchParams.get("host") || "";
-  const port = Number(url.searchParams.get("port") || "18765");
+  const port = Number(url.searchParams.get("port") || "18766");
   const code = url.searchParams.get("code") || "";
   const pieces = host.split(".").map(Number);
   const privateIp =

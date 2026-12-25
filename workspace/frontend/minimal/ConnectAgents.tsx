@@ -85,7 +85,7 @@ export function ConnectAgents({
         payload: { slug: project?.slug },
       });
     if (!client)
-      return { entries: [], instances: [], defaultDirectory: ".teams" };
+      return { entries: [], instances: [], defaultDirectory: ".teams-v2" };
     const entries = await client.getAgentCatalog();
     return {
       entries: entries.map((e) => ({
@@ -99,7 +99,7 @@ export function ConnectAgents({
         collaboration: true,
       })),
       instances: [],
-      defaultDirectory: ".teams",
+      defaultDirectory: ".teams-v2",
     };
   };
   const act = async (label: string, action: () => Promise<void>) => {

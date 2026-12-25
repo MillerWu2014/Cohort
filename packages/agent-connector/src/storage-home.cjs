@@ -4,6 +4,10 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const SKIP = /^(?:daemon\.(?:pid|cmd|status\.json)|local-workspace\.sqlite(?:-wal|-shm)?|.*\.lock|\.teams-migration.*)$/;
+function teamsRoot(home = os.homedir()) {
+  const override = String(process.env.OPENAGENTS_TEAMS_ROOT || '').trim();
+  return override ? path.resolve(override) : path.join(home, '.teams');
+}
 function migrateStorage(home = os.homedir()) {
   const source = path.join(home, '.openagents');
   const target = path.join(home, '.teams');
@@ -85,7 +89,7 @@ function migrateStorage(home = os.homedir()) {
     return target;
   } finally { fs.unlinkSync(path.join(lock,'pid')); fs.rmdirSync(lock); }
 }
-module.exports = { migrateStorage };
+module.exports = { migrateStorage, teamsRoot };
 if (require.main === module) {
   try { migrateStorage(); } catch(error) { process.stderr.write(`AgentTeams storage migration failed: ${error.code || error.message}\n`); process.exitCode=1; }
 }

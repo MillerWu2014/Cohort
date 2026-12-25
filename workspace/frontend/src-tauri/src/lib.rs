@@ -299,6 +299,7 @@ async fn prepare_python(app: tauri::AppHandle) -> Result<(), String> {
         .await
         .map_err(|e| e.to_string())?
 }
+#[cfg(test)]
 const SQLITE_MIGRATION: &str = r#"import sqlite3,sys,os,tempfile,pathlib
 src,dst=sys.argv[1:]
 if not os.path.exists(dst):
@@ -311,9 +312,20 @@ if not os.path.exists(dst):
  finally:
   if os.path.exists(tmp): os.unlink(tmp)
 "#;
+const API_PORT: &str = "18766";
+const API_ORIGIN: &str = "http://127.0.0.1:18766";
+const APP_SCHEME: &str = "agentteams-v2";
+const TEAMS_DIR_NAME: &str = ".teams-v2";
+
 fn teams_root() -> PathBuf {
-    home().join(".teams")
+    if let Some(path) = std::env::var_os("OPENAGENTS_TEAMS_ROOT") {
+        if !path.is_empty() {
+            return path.into();
+        }
+    }
+    home().join(TEAMS_DIR_NAME)
 }
+#[cfg(test)]
 fn copy_missing(source: &Path, target: &Path) -> Result<(), String> {
     if !source.exists() {
         return Ok(());
@@ -359,82 +371,30 @@ fn copy_missing(source: &Path, target: &Path) -> Result<(), String> {
     }
     Ok(())
 }
-fn db_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+fn db_path(_app: &tauri::AppHandle) -> Result<PathBuf, String> {
     if let Some(path) = std::env::var_os("OPENAGENTS_DATABASE_PATH") {
         return Ok(path.into());
     }
     let root = teams_root();
     fs::create_dir_all(&root).map_err(|e| e.to_string())?;
-    let destination = root.join("local-workspace.sqlite");
-    if destination.exists() {
-        return Ok(destination);
-    }
-    let legacy = if cfg!(target_os = "macos") {
-        home().join("Library/Application Support/OpenAgents")
-    } else if cfg!(windows) {
-        PathBuf::from(std::env::var_os("APPDATA").ok_or("APPDATA unavailable")?).join("OpenAgents")
-    } else {
-        home().join(".config/OpenAgents")
-    };
-    for directory in [
-        legacy,
-        app.path().app_data_dir().map_err(|e| e.to_string())?,
-        home().join(".openagents"),
-    ] {
-        let source = directory.join("local-workspace.sqlite");
-        if source.exists() {
-            // SQLite's backup API includes committed WAL data; never copy a live database file alone.
-            let script = SQLITE_MIGRATION;
-            let status = Command::new(binary("python3", "OPENAGENTS_PYTHON"))
-                .args(["-c", script])
-                .arg(&source)
-                .arg(&destination)
-                .status()
-                .map_err(|e| e.to_string())?;
-            if !status.success() {
-                return Err("Could not migrate the existing project database to .teams".into());
-            }
-            break;
-        }
-    }
-    Ok(destination)
+    Ok(root.join("local-workspace.sqlite"))
 }
-fn preferences_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    let path = teams_root().join("preferences.json");
-    let legacy = app
-        .path()
-        .app_config_dir()
-        .map_err(|e| e.to_string())?
-        .join("preferences.json");
-    copy_missing(&legacy, &path)?;
-    Ok(path)
+fn preferences_path(_app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let root = teams_root();
+    fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    Ok(root.join("preferences.json"))
 }
-fn prepare_storage(app: &tauri::AppHandle) -> Result<(), String> {
-    // Node is only required to move an older Connector config. A new install
-    // can bring the API up with Python alone and install Node afterwards.
-    if let Some(node) = runtime_binary("node", "OPENAGENTS_NODE") {
-        let migration = source(app, "agent-connector")?.join("src/storage-home.cjs");
-        let status = Command::new(node)
-            .arg(migration)
-            .status()
-            .map_err(|e| e.to_string())?;
-        if !status.success() {
-            return Err("Could not migrate local configuration to .teams. Close the previous Connector and retry.".into());
-        }
-    }
-    let files = teams_root().join("files");
-    let marker = teams_root().join(".files-migrated-v1");
-    if !marker.exists() {
-        copy_missing(&PathBuf::from("/tmp/openagents_files"), &files)?;
-        fs::write(marker, b"1").map_err(|e| e.to_string())?;
-    }
+fn prepare_storage(_app: &tauri::AppHandle) -> Result<(), String> {
+    let root = teams_root();
+    fs::create_dir_all(root.join("files")).map_err(|e| e.to_string())?;
+    fs::create_dir_all(root.join("desktop-local")).map_err(|e| e.to_string())?;
     Ok(())
 }
 fn healthy() -> bool {
     reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(1))
         .build()
-        .and_then(|c| c.get("http://127.0.0.1:18765/v1/local/project").send())
+        .and_then(|c| c.get(format!("{API_ORIGIN}/v1/local/project")).send())
         .map(|r| r.status().is_success())
         .unwrap_or(false)
 }
@@ -451,6 +411,7 @@ fn start_api_inner(app: &tauri::AppHandle, runtime: &Runtime) -> Result<(), Stri
     }
     let backend = source(app, "backend")?;
     let database = db_path(app)?;
+    let root = teams_root();
     let mut command = Command::new(launch_python());
     command
         .args([
@@ -460,7 +421,7 @@ fn start_api_inner(app: &tauri::AppHandle, runtime: &Runtime) -> Result<(), Stri
             "--host",
             "0.0.0.0",
             "--port",
-            "18765",
+            API_PORT,
         ])
         .current_dir(&backend)
         .env("DATABASE_URL", format!("sqlite:///{}", database.display()))
@@ -469,16 +430,18 @@ fn start_api_inner(app: &tauri::AppHandle, runtime: &Runtime) -> Result<(), Stri
             "FILE_STORAGE_PATH",
             std::env::var_os("FILE_STORAGE_PATH")
                 .map(PathBuf::from)
-                .unwrap_or_else(|| teams_root().join("files")),
+                .unwrap_or_else(|| root.join("files")),
         )
+        .env("OPENAGENTS_TEAMS_ROOT", &root)
         .env("BACKGROUND_JOBS_ENABLED", "true")
         .env("LOCAL_LAN_GUARD", "1")
-        .env("LOCAL_WORKSPACE_PORT", "18765")
-        .env("FRONTEND_BASE_URL", "http://127.0.0.1:18765")
-        .env("PUBLIC_API_BASE", "http://127.0.0.1:18765")
+        .env("LOCAL_WORKSPACE_PORT", API_PORT)
+        .env("LOCAL_APP_SCHEME", APP_SCHEME)
+        .env("FRONTEND_BASE_URL", API_ORIGIN)
+        .env("PUBLIC_API_BASE", API_ORIGIN)
         .env(
             "CORS_ORIGINS",
-            "http://127.0.0.1:1420,http://localhost:1420,tauri://localhost,http://tauri.localhost",
+            "http://127.0.0.1:1421,http://localhost:1421,http://127.0.0.1:1420,http://localhost:1420,tauri://localhost,http://tauri.localhost",
         )
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -514,9 +477,13 @@ async fn start_api(app: tauri::AppHandle, state: State<'_, Runtime>) -> Result<(
 }
 fn bridge(app: &tauri::AppHandle, action: &str, payload: Value) -> Result<Value, String> {
     let script = source(app, "agent-connector")?.join("src/desktop-bridge.cjs");
+    let root = teams_root();
     let mut command = Command::new(binary("node", "OPENAGENTS_NODE"));
     command
         .arg(script)
+        .env("OPENAGENTS_ENDPOINT", API_ORIGIN)
+        .env("OPENAGENTS_TEAMS_ROOT", &root)
+        .env("OPENAGENTS_DESKTOP_CONFIG", root.join("desktop-local"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -567,10 +534,13 @@ fn start_connector(app: &tauri::AppHandle, runtime: &Runtime) -> Result<(), Stri
     }
     let mut services = runtime.services.lock().map_err(|e| e.to_string())?;
     let script = source(app, "agent-connector")?.join("src/desktop-bridge.cjs");
+    let root = teams_root();
     let mut command = Command::new(binary("node", "OPENAGENTS_NODE"));
     command
         .args([script.to_string_lossy().as_ref(), "daemon"])
-        .env("OPENAGENTS_ENDPOINT", "http://127.0.0.1:18765")
+        .env("OPENAGENTS_ENDPOINT", API_ORIGIN)
+        .env("OPENAGENTS_TEAMS_ROOT", &root)
+        .env("OPENAGENTS_DESKTOP_CONFIG", root.join("desktop-local"))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::inherit());
@@ -667,7 +637,7 @@ async fn connector_login(app: tauri::AppHandle, payload: Value) -> Result<(), St
                 }
             }
             script.push_str(&format!(
-                "{} {}\nprintf '\\n授权流程结束，请返回 AgentTeams 重新检测。\\n'\nrm -- {}\n",
+                "{} {}\nprintf '\\n授权流程结束，请返回 AgentTeams V2 重新检测。\\n'\nrm -- {}\n",
                 shell_quote(executable),
                 args.iter()
                     .map(|a| shell_quote(a))
@@ -721,7 +691,7 @@ async fn connector_login(app: tauri::AppHandle, payload: Value) -> Result<(), St
                 }
             }
             script.push_str(&format!(
-                "& {} {}\nRead-Host '完成后返回 AgentTeams 重新检测'\n",
+                "& {} {}\nRead-Host '完成后返回 AgentTeams V2 重新检测'\n",
                 quote(executable),
                 args.iter().map(|a| quote(a)).collect::<Vec<_>>().join(" ")
             ));
@@ -841,9 +811,9 @@ fn tray_menu(
         app,
         "show",
         if zh {
-            "打开 AgentTeams"
+            "打开 AgentTeams V2"
         } else {
-            "Open AgentTeams"
+            "Open AgentTeams V2"
         },
         true,
         None::<&str>,
@@ -994,7 +964,7 @@ pub fn run() {
             } else {
                 tray.icon(icon)
             };
-            tray.tooltip("AgentTeams")
+            tray.tooltip("AgentTeams V2")
                 .menu(&menu)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "quit" => app.exit(0),
@@ -1035,7 +1005,7 @@ pub fn run() {
             }
         })
         .build(tauri::generate_context!())
-        .expect("Unable to build AgentTeams")
+        .expect("Unable to build AgentTeams V2")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 cleanup(&app.state::<Runtime>());

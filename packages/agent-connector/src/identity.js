@@ -11,13 +11,18 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 
-const IDENTITY_DIR = path.join(os.homedir(), '.teams');
+const { teamsRoot } = require('./storage-home.cjs');
+
+const IDENTITY_DIR = teamsRoot();
 const IDENTITY_FILE = path.join(IDENTITY_DIR, 'identity.json');
+function identityDir() { return teamsRoot(); }
+function identityFile() { return path.join(identityDir(), 'identity.json'); }
 
 function _loadIdentities() {
   try {
-    if (fs.existsSync(IDENTITY_FILE)) {
-      return JSON.parse(fs.readFileSync(IDENTITY_FILE, 'utf-8'));
+    const file = identityFile();
+    if (fs.existsSync(file)) {
+      return JSON.parse(fs.readFileSync(file, 'utf-8'));
     }
   } catch {}
   return { agents: {}, user_email: null };
@@ -25,10 +30,12 @@ function _loadIdentities() {
 
 function _saveIdentities(data) {
   try {
-    fs.mkdirSync(IDENTITY_DIR, { recursive: true });
-    fs.writeFileSync(IDENTITY_FILE, JSON.stringify(data, null, 2));
+    const dir = identityDir();
+    const file = path.join(dir, 'identity.json');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(data, null, 2));
     // Restrict permissions (best-effort)
-    try { fs.chmodSync(IDENTITY_FILE, 0o600); } catch {}
+    try { fs.chmodSync(file, 0o600); } catch {}
   } catch {}
 }
 

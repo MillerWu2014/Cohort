@@ -54,7 +54,7 @@ class AntigravityAdapter extends BaseAdapter {
     this._channelConversations = {}; // channel → agy conversation_id
     this._channelProcesses = {}; // channel → child process
     this._sessionsFile = path.join(
-      os.homedir(), '.teams', 'sessions',
+      require('../storage-home.cjs').teamsRoot(), 'sessions',
       `${this.workspaceId}_${this.agentName}_antigravity.json`
     );
     this._loadSessions();

@@ -224,7 +224,7 @@ class OpenCodeAdapter extends BaseAdapter {
     // for sessions, skills, and opencode config. This is NOT the directory
     // opencode runs in; opencode runs in the configured workingDir (see
     // _resolveCwd) so it can actually reach the project's files. (issue #435)
-    this.agentHome = path.join(os.homedir(), '.teams', 'agents', this.agentName);
+    this.agentHome = path.join(require('../storage-home.cjs').teamsRoot(), 'agents', this.agentName);
     fs.mkdirSync(this.agentHome, { recursive: true });
 
     this._channelSessions = {};
@@ -515,7 +515,7 @@ class OpenCodeAdapter extends BaseAdapter {
     // agentHome would make every later resume 404.
     if (path.basename(this._sessionsFile) !== 'sessions.json') return;
     const oldPath = path.join(
-      os.homedir(), '.teams', 'sessions',
+      require('../storage-home.cjs').teamsRoot(), 'sessions',
       `${this.workspaceId}_${this.agentName}_opencode.json`
     );
     try {
