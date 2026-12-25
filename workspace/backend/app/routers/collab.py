@@ -44,6 +44,7 @@ from app.models import (
 from app.mods.workspace_mod import _member_is_online
 from app.response import ResponseCode, json_response, success_response
 from app.routers.network import _resolve_workspace, _verify_workspace_access
+from app.services.collab_orchestrator import dispatch_run
 from app.services.visibility import Viewer, resolve_viewer
 
 logger = logging.getLogger(__name__)
@@ -947,18 +948,19 @@ def create_plan(
         )
 
     if body.mode == "planner_draft" and body.planner_agent:
-        db.add(
-            CollabRun(
-                plan_id=plan.id,
-                work_item_id=None,
-                workspace_id=ws_id,
-                run_kind="plan",
-                attempt=1,
-                agent_name=body.planner_agent,
-                status="queued",
-                context_pack_meta={"truth_version": truth_ver},
-            )
+        plan_run = CollabRun(
+            plan_id=plan.id,
+            work_item_id=None,
+            workspace_id=ws_id,
+            run_kind="plan",
+            attempt=1,
+            agent_name=body.planner_agent,
+            status="queued",
+            context_pack_meta={"truth_version": truth_ver},
         )
+        db.add(plan_run)
+        db.flush()
+        dispatch_run(db, workspace, plan, plan_run, None)
 
     _emit_collab_updated(db, workspace, ch_name, {"plan_id": plan.id, "kind": "plan_created", "status": plan.status})
     db.commit()
@@ -1186,6 +1188,8 @@ def approve_plan(
         },
     )
     db.add(first_run)
+    db.flush()
+    dispatch_run(db, workspace, plan, first_run, first)
     _sync_channel_brief(
         db,
         workspace,
@@ -1411,6 +1415,8 @@ def retry_work_item(
         context_pack_meta={"truth_version": _current_truth_version(db, ws_id)},
     )
     db.add(new_run)
+    db.flush()
+    dispatch_run(db, workspace, plan, new_run, wi)
     wi.status = "revising" if run_kind == "revise" else "working"
     wi.updated_at = _now()
     plan.status = "running"
@@ -1660,6 +1666,8 @@ def request_revision(
         context_pack_meta={"truth_version": _current_truth_version(db, ws_id)},
     )
     db.add(revise_run)
+    db.flush()
+    dispatch_run(db, workspace, plan, revise_run, wi)
     _emit_collab_updated(
         db,
         workspace,
@@ -1827,6 +1835,8 @@ def resolve_escalation(
             context_pack_meta={"truth_version": _current_truth_version(db, ws_id)},
         )
         db.add(resumed_run)
+        db.flush()
+        dispatch_run(db, workspace, plan, resumed_run, wi)
 
     remaining_open = db.execute(
         select(func.count(CollabEscalation.id)).where(
