@@ -49,8 +49,12 @@ import {
   Puzzle,
 } from "lucide-react";
 import {
+  clampSidebarSplit,
+  DEFAULT_SIDEBAR_SPLIT,
   formatRelativeAge,
   groupProjectsForSidebar,
+  MAX_SIDEBAR_SPLIT,
+  MIN_SIDEBAR_SPLIT,
   isMacPlatform,
   isNewSessionShortcut,
   newSessionShortcutLabel,
@@ -200,6 +204,25 @@ export default function App() {
   const [collapsedProjects, setCollapsedProjects] = useState<
     Record<string, boolean>
   >({});
+  const [sidebarSplit, setSidebarSplit] = useState<number>(() =>
+    clampSidebarSplit(
+      Number(readPreference("agentteams:sidebar-split", String(DEFAULT_SIDEBAR_SPLIT))),
+    ),
+  );
+  const sidebarTreeRef = useRef<HTMLElement>(null);
+  const sidebarSplitDrag = useRef<{
+    y: number;
+    ratio: number;
+    height: number;
+  } | null>(null);
+  const stopSidebarSplitDrag = useCallback(() => {
+    sidebarSplitDrag.current = null;
+    document.documentElement.classList.remove("resizing-sidebar-split");
+  }, []);
+  useEffect(() => stopSidebarSplitDrag, [stopSidebarSplitDrag]);
+  useEffect(() => {
+    remember("agentteams:sidebar-split", String(sidebarSplit));
+  }, [sidebarSplit]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [sessionMenu, setSessionMenu] = useState<{
@@ -1499,174 +1522,245 @@ export default function App() {
             </div>
           </div>
         )}
-        <nav className="sessions sessions-tree" aria-label={t("会话列表")}>
-          <div className="tree-section-head">
-            <span>{t("项目")}</span>
-            <div className="tree-section-actions">
-              <IconButton
-                title={t("新建项目")}
-                onClick={() => setOverlay("project")}
-              >
-                <Plus />
-              </IconButton>
-              <div
-                className="tree-menu-anchor"
-                onMouseDown={(event) => event.stopPropagation()}
-              >
+        <nav
+          className="sessions sessions-tree"
+          aria-label={t("会话列表")}
+          ref={sidebarTreeRef}
+        >
+          <div
+            className="sidebar-split-projects"
+            style={{ height: `${sidebarSplit}%` }}
+          >
+            <div className="tree-section-head">
+              <span>{t("项目")}</span>
+              <div className="tree-section-actions">
                 <IconButton
-                  title={t("项目排序与更多")}
-                  onClick={() => setProjectsMenuOpen((open) => !open)}
+                  title={t("新建项目")}
+                  onClick={() => setOverlay("project")}
                 >
-                  <SlidersHorizontal />
+                  <Plus />
                 </IconButton>
-                {projectsMenuOpen && (
-                  <div className="tree-popover-menu" role="menu">
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setProjectSort("recent");
-                        setProjectsMenuOpen(false);
-                      }}
-                    >
-                      <span>{t("按最近活跃排序")}</span>
-                      {projectSort === "recent" && <Check size={13} />}
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setProjectSort("name");
-                        setProjectsMenuOpen(false);
-                      }}
-                    >
-                      <span>{t("按名称排序")}</span>
-                      {projectSort === "name" && <Check size={13} />}
-                    </button>
-                    <div className="tree-popover-divider" />
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setProjectsMenuOpen(false);
-                        setOverlay("join");
-                      }}
-                    >
-                      <Share2 size={13} />
-                      <span>{t("加入局域网会话")}</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-          <div className="project-groups">
-            {sortedBoundProjects.map((p) => {
-              const key = projectKey(p);
-              const isCollapsed = !!collapsedProjects[key];
-              const isCurrentProject = key === activeSlug;
-              const rawRows =
-                isCurrentProject && sessions.length
-                  ? sessions
-                  : sessionsByProject[key] || [];
-              const projectSessions = sortSessionsByActivity(rawRows);
-              return (
-                <div className="project-group" key={key}>
-                  <div
-                    className={`project-group-head${isCurrentProject ? " active" : ""}`}
+                <div
+                  className="tree-menu-anchor"
+                  onMouseDown={(event) => event.stopPropagation()}
+                >
+                  <IconButton
+                    title={t("项目排序与更多")}
+                    onClick={() => setProjectsMenuOpen((open) => !open)}
                   >
-                    <button
-                      type="button"
-                      className="project-group-toggle"
-                      aria-expanded={!isCollapsed}
-                      onClick={() => {
-                        if (!isCurrentProject) {
-                          selectProject(key);
-                          if (isCollapsed) {
-                            setCollapsedProjects((current) => ({
-                              ...current,
-                              [key]: false,
-                            }));
-                          }
-                        } else {
-                          setCollapsedProjects((current) => ({
-                            ...current,
-                            [key]: !current[key],
-                          }));
-                        }
-                      }}
-                      title={p.directory || p.name}
-                    >
-                      {isCollapsed ? (
-                        <Folder size={14} />
-                      ) : (
-                        <FolderOpen size={14} />
-                      )}
-                      <span>{p.name}</span>
-                    </button>
-                    <div className="project-group-actions">
-                      <IconButton
-                        title={t("在此项目中新建会话")}
-                        onClick={() => void newSession(p)}
-                        disabled={busy}
-                      >
-                        <Plus />
-                      </IconButton>
-                      <IconButton
-                        title={t("项目配置")}
+                    <SlidersHorizontal />
+                  </IconButton>
+                  {projectsMenuOpen && (
+                    <div className="tree-popover-menu" role="menu">
+                      <button
+                        type="button"
+                        role="menuitem"
                         onClick={() => {
-                          if (!isCurrentProject) selectProject(key);
-                          setOverlay("agents");
+                          setProjectSort("recent");
+                          setProjectsMenuOpen(false);
                         }}
                       >
-                        <Settings2 />
-                      </IconButton>
-                      <IconButton
-                        title={t("删除项目")}
-                        onClick={() => void removeProject(p)}
+                        <span>{t("按最近活跃排序")}</span>
+                        {projectSort === "recent" && <Check size={13} />}
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setProjectSort("name");
+                          setProjectsMenuOpen(false);
+                        }}
                       >
-                        <Trash2 />
-                      </IconButton>
-                    </div>
-                  </div>
-                  {!isCollapsed && (
-                    <div className="project-group-sessions">
-                      {projectSessions.map((s) =>
-                        renderSessionItem(p, s, true),
-                      )}
-                      {!projectSessions.length && (
-                        <p className="sidebar-subhint">{t("暂无会话")}</p>
-                      )}
+                        <span>{t("按名称排序")}</span>
+                        {projectSort === "name" && <Check size={13} />}
+                      </button>
+                      <div className="tree-popover-divider" />
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setProjectsMenuOpen(false);
+                          setOverlay("join");
+                        }}
+                      >
+                        <Share2 size={13} />
+                        <span>{t("加入局域网会话")}</span>
+                      </button>
                     </div>
                   )}
                 </div>
-              );
-            })}
-            {!sortedBoundProjects.length && (
-              <p className="sidebar-subhint">{t("点击 + 绑定项目目录")}</p>
-            )}
-          </div>
-          <div className="tree-section-head tree-section-conversations">
-            <span>{t("自由对话")}</span>
-            <div className="tree-section-actions">
-              <IconButton
-                title={t("新建自由对话")}
-                onClick={() => void newFreeConversation()}
-                disabled={busy || !apiOnline}
-              >
-                <Plus />
-              </IconButton>
+              </div>
+            </div>
+            <div className="project-groups">
+              {sortedBoundProjects.map((p) => {
+                const key = projectKey(p);
+                const isCollapsed = !!collapsedProjects[key];
+                const isCurrentProject = key === activeSlug;
+                const rawRows =
+                  isCurrentProject && sessions.length
+                    ? sessions
+                    : sessionsByProject[key] || [];
+                const projectSessions = sortSessionsByActivity(rawRows);
+                return (
+                  <div className="project-group" key={key}>
+                    <div
+                      className={`project-group-head${isCurrentProject ? " active" : ""}`}
+                    >
+                      <button
+                        type="button"
+                        className="project-group-toggle"
+                        aria-expanded={!isCollapsed}
+                        onClick={() => {
+                          if (!isCurrentProject) {
+                            selectProject(key);
+                            if (isCollapsed) {
+                              setCollapsedProjects((current) => ({
+                                ...current,
+                                [key]: false,
+                              }));
+                            }
+                          } else {
+                            setCollapsedProjects((current) => ({
+                              ...current,
+                              [key]: !current[key],
+                            }));
+                          }
+                        }}
+                        title={p.directory || p.name}
+                      >
+                        {isCollapsed ? (
+                          <Folder size={14} />
+                        ) : (
+                          <FolderOpen size={14} />
+                        )}
+                        <span>{p.name}</span>
+                      </button>
+                      <div className="project-group-actions">
+                        <IconButton
+                          title={t("在此项目中新建会话")}
+                          onClick={() => void newSession(p)}
+                          disabled={busy}
+                        >
+                          <Plus />
+                        </IconButton>
+                        <IconButton
+                          title={t("项目配置")}
+                          onClick={() => {
+                            if (!isCurrentProject) selectProject(key);
+                            setOverlay("agents");
+                          }}
+                        >
+                          <Settings2 />
+                        </IconButton>
+                        <IconButton
+                          title={t("删除项目")}
+                          onClick={() => void removeProject(p)}
+                        >
+                          <Trash2 />
+                        </IconButton>
+                      </div>
+                    </div>
+                    {!isCollapsed && (
+                      <div className="project-group-sessions">
+                        {projectSessions.map((s) =>
+                          renderSessionItem(p, s, true),
+                        )}
+                        {!projectSessions.length && (
+                          <p className="sidebar-subhint">{t("暂无会话")}</p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+              {!sortedBoundProjects.length && (
+                <p className="sidebar-subhint">{t("点击 + 绑定项目目录")}</p>
+              )}
             </div>
           </div>
-          <div className="conversation-group-sessions">
-            {freeConversationItems.map(({ project: convProject, channel: s }) =>
-              renderSessionItem(convProject, s, false),
-            )}
-            {!freeConversationItems.length && (
-              <p className="sidebar-hint">
-                {loading ? t("正在读取会话…") : t("从一个新会话开始")}
-              </p>
-            )}
+          <div
+            className="sidebar-resizer"
+            role="separator"
+            aria-label={t("调整项目与自由对话比例")}
+            aria-orientation="horizontal"
+            aria-valuenow={sidebarSplit}
+            aria-valuemin={MIN_SIDEBAR_SPLIT}
+            aria-valuemax={MAX_SIDEBAR_SPLIT}
+            tabIndex={0}
+            onDoubleClick={() => setSidebarSplit(DEFAULT_SIDEBAR_SPLIT)}
+            onKeyDown={(event) => {
+              if (event.key === "Home") {
+                event.preventDefault();
+                setSidebarSplit(DEFAULT_SIDEBAR_SPLIT);
+                return;
+              }
+              if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+              event.preventDefault();
+              setSidebarSplit((current) =>
+                clampSidebarSplit(
+                  current +
+                    (event.key === "ArrowDown" ? 1 : -1) *
+                      (event.shiftKey ? 10 : 3),
+                ),
+              );
+            }}
+            onPointerDown={(event) => {
+              if (event.button !== 0) return;
+              const height =
+                sidebarTreeRef.current?.getBoundingClientRect().height;
+              if (!height) return;
+              event.preventDefault();
+              event.currentTarget.setPointerCapture(event.pointerId);
+              sidebarSplitDrag.current = {
+                y: event.clientY,
+                ratio: sidebarSplit,
+                height,
+              };
+              document.documentElement.classList.add("resizing-sidebar-split");
+            }}
+            onPointerMove={(event) => {
+              if (!sidebarSplitDrag.current) return;
+              const delta =
+                ((event.clientY - sidebarSplitDrag.current.y) /
+                  sidebarSplitDrag.current.height) *
+                100;
+              setSidebarSplit(
+                clampSidebarSplit(sidebarSplitDrag.current.ratio + delta),
+              );
+            }}
+            onPointerUp={(event) => {
+              stopSidebarSplitDrag();
+              if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                event.currentTarget.releasePointerCapture(event.pointerId);
+              }
+            }}
+            onPointerCancel={stopSidebarSplitDrag}
+            onLostPointerCapture={stopSidebarSplitDrag}
+          />
+          <div className="sidebar-split-conversations">
+            <div className="tree-section-head tree-section-conversations">
+              <span>{t("自由对话")}</span>
+              <div className="tree-section-actions">
+                <IconButton
+                  title={t("新建自由对话")}
+                  onClick={() => void newFreeConversation()}
+                  disabled={busy || !apiOnline}
+                >
+                  <Plus />
+                </IconButton>
+              </div>
+            </div>
+            <div className="conversation-group-sessions">
+              {freeConversationItems.map(
+                ({ project: convProject, channel: s }) =>
+                  renderSessionItem(convProject, s, false),
+              )}
+              {!freeConversationItems.length && (
+                <p className="sidebar-hint">
+                  {loading ? t("正在读取会话…") : t("从一个新会话开始")}
+                </p>
+              )}
+            </div>
           </div>
         </nav>
         {sessionMenu && (
@@ -2453,7 +2547,16 @@ export default function App() {
               }
               onOpen={openArtifact}
               onPreview={setPreviewSafe}
-              onClose={() => { setArtifactsOpen(false); setPreviewSafe(null); ++documentRequest.current; }}
+              onDismissPreview={() => {
+                setArtifactsOpen(true);
+                setPreviewSafe(null);
+                ++documentRequest.current;
+              }}
+              onClose={() => {
+                setArtifactsOpen(false);
+                setPreviewSafe(null);
+                ++documentRequest.current;
+              }}
             />
             </div>
           )}

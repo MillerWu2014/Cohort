@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { NetworkChannel } from "../lib/types";
 import type { Project } from "./api";
 import {
+  clampSidebarSplit,
+  DEFAULT_SIDEBAR_SPLIT,
   formatRelativeAge,
   groupProjectsForSidebar,
   isMacPlatform,
@@ -116,5 +118,12 @@ describe("sidebar-tree helpers", () => {
       makeChannel("new", { last_event_at: now - 1000 }),
     ]);
     expect(sorted.map((s) => s.address)).toEqual(["channel/new", "channel/old"]);
+  });
+
+  it("clamps sidebar projects/conversations split ratio within safe bounds", () => {
+    expect(clampSidebarSplit(5)).toBe(20);
+    expect(clampSidebarSplit(98)).toBe(85);
+    expect(clampSidebarSplit(55.4)).toBe(55);
+    expect(clampSidebarSplit(Number.NaN)).toBe(DEFAULT_SIDEBAR_SPLIT);
   });
 });

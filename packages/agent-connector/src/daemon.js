@@ -1522,6 +1522,7 @@ async _runNodeCommand(n, cmd) {
    * Call this from the foreground daemon process.
    */
   async start() {
+    fs.mkdirSync(this.config.configDir, { recursive: true });
     const agents = this.config.getAgents();
     for (const agent of agents) {
       this._launchAgent(agent);
@@ -2492,6 +2493,7 @@ async _runNodeCommand(n, cmd) {
 
   _writeStatus() {
     try {
+      fs.mkdirSync(this.config.configDir, { recursive: true });
       const status = { agents: this.getStatus(), pid: process.pid };
       fs.writeFileSync(this.config.statusFile, JSON.stringify(status, null, 2), 'utf-8');
     } catch {}
@@ -2635,6 +2637,7 @@ async _runNodeCommand(n, cmd) {
 
   _writePid() {
     try {
+      fs.mkdirSync(this.config.configDir, { recursive: true });
       fs.writeFileSync(this.config.pidFile, String(process.pid), 'utf-8');
     } catch {}
   }

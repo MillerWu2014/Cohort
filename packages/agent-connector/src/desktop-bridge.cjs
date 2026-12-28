@@ -580,8 +580,8 @@ async function execute(action, payload = {}) {
 }
 if (require.main === module) {
   if (process.argv[2] === "daemon")
-    execute("daemon").catch(() => {
-      process.stderr.write("连接器启动失败");
+    execute("daemon").catch((error) => {
+      process.stderr.write(`${error?.message || "连接器启动失败"}\n`);
       process.exitCode = 1;
     });
   else {
