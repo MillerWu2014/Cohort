@@ -226,6 +226,7 @@ pre code,
   transform: translateX(0);
 }
 .tree-section-head {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -237,9 +238,7 @@ pre code,
   letter-spacing: 0.01em;
 }
 .tree-section-conversations {
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
+  margin-top: 2px;
 }
 .tree-section-actions {
   display: flex;
@@ -293,9 +292,21 @@ pre code,
   margin: 3px 4px;
 }
 .project-groups {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  padding-bottom: 4px;
+}
+.conversation-group-sessions {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  padding-top: 2px;
 }
 .project-group {
   border-radius: 10px;
@@ -624,6 +635,70 @@ pre code,
   flex: 1;
   overflow: auto;
   min-height: 80px;
+}
+.sessions.sessions-tree {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.sidebar-split-projects {
+  flex: 0 0 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
+}
+.sidebar-split-conversations {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.sidebar-resizer {
+  position: relative;
+  flex: none;
+  height: 11px;
+  cursor: row-resize;
+  touch-action: none;
+  outline: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.sidebar-resizer::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 5px;
+  height: 1px;
+  background: var(--line);
+}
+.sidebar-resizer::after {
+  content: "";
+  position: relative;
+  z-index: 1;
+  width: 32px;
+  height: 3px;
+  border-radius: 999px;
+  background: transparent;
+  transition: background 120ms ease;
+}
+.sidebar-resizer:hover::before,
+.sidebar-resizer:focus-visible::before,
+.sidebar-resizer:active::before {
+  background: color-mix(in srgb, var(--muted) 55%, var(--line));
+}
+.sidebar-resizer:hover::after,
+.sidebar-resizer:focus-visible::after,
+.sidebar-resizer:active::after {
+  background: var(--muted);
+}
+.resizing-sidebar-split,
+.resizing-sidebar-split * {
+  cursor: row-resize !important;
+  user-select: none !important;
 }
 .sessions button,
 .workspace-nav button {
@@ -1439,11 +1514,95 @@ pre code,
 }
 .inspector {
   width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   flex-shrink: 0;
   background: var(--rail);
   border-left: 1px solid var(--line);
-  overflow: auto;
+  overflow: hidden;
   animation: slide-in 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+.inspector > header {
+  flex: none;
+}
+.inspector-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.inspector-list-pane {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.inspector-split .inspector-list-pane {
+  flex: 0 0 auto;
+}
+.inspector-resizer {
+  position: relative;
+  flex: none;
+  height: 9px;
+  cursor: row-resize;
+  touch-action: none;
+  outline: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.inspector-resizer::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 4px;
+  height: 1px;
+  background: var(--line);
+}
+.inspector-resizer::after {
+  content: "";
+  position: relative;
+  z-index: 1;
+  width: 32px;
+  height: 3px;
+  border-radius: 999px;
+  background: transparent;
+  transition: background 120ms ease;
+}
+.inspector-resizer:hover::before,
+.inspector-resizer:focus-visible::before,
+.inspector-resizer:active::before {
+  background: color-mix(in srgb, var(--muted) 55%, var(--line));
+}
+.inspector-resizer:hover::after,
+.inspector-resizer:focus-visible::after,
+.inspector-resizer:active::after {
+  background: var(--muted);
+}
+.resizing-inspector,
+.resizing-inspector * {
+  cursor: row-resize !important;
+  user-select: none !important;
+}
+.inspector-preview-pane {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.inspector-preview-pane > .inspector-source {
+  flex: none;
+}
+.inspector-preview-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
 }
 .inspector header {
   display: flex;
@@ -1495,6 +1654,7 @@ pre code,
   color: var(--mention);
 }
 .files-toolbar {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1584,9 +1744,21 @@ pre code,
   margin-bottom: 4px;
 }
 .preview-header-row strong {
+  flex: 1;
+  min-width: 0;
   font-size: 12px;
   color: var(--ink);
   overflow-wrap: anywhere;
+}
+.preview-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.preview-header-actions .icon-button {
+  width: 22px;
+  height: 22px;
 }
 .preview-meta-row {
   display: flex;
@@ -1634,6 +1806,7 @@ pre code,
   font-style: normal;
 }
 .inspector-folder {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -2934,7 +3107,8 @@ footer small {
   margin-left: 4px;
 }
 
-.inspector > .markdown {
+.inspector > .markdown,
+.inspector-preview-content > .markdown {
   padding: 20px 16px;
   font-size: 13px;
   overflow-wrap: anywhere;
@@ -2958,7 +3132,7 @@ footer small {
 .file-context-menu > div { padding: 9px 12px; overflow-wrap: anywhere; }
 .file-menu-error { color: #d14343; }
 
-.artifact-list { padding: 10px; border-bottom: 1px solid var(--line); max-height: 240px; overflow: auto; }
+.artifact-list { flex: 1 1 auto; min-height: 0; padding: 10px; overflow: auto; }
 .artifact-item { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 10px 6px; border: 0; border-radius: 6px; background: transparent; color: inherit; }
 .artifact-item:hover, .artifact-item:focus-visible { background: var(--line); }
 .artifact-item.active { background: color-mix(in srgb, var(--file-link) 14%, transparent); color: var(--file-link); font-weight: 600; }
@@ -3192,8 +3366,9 @@ footer small {
 }
 
 /* Git changes in the conversation inspector */
-.changes-panel { font-size: 12px; background: var(--paper); }
+.changes-panel { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; font-size: 12px; background: var(--paper); }
 .changes-tools, .change-counts, .change-title {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -3204,7 +3379,7 @@ footer small {
 .changes-tools button { padding: 5px; display: flex; }
 .changes-panel button:hover { background: var(--hover); }
 .changes-panel .change-stat { font: 12px var(--font-mono); white-space: nowrap; }
-.change-summary { font-size: 11px; color: var(--muted); margin: 4px 14px 0; padding-bottom: 8px; }
+.change-summary { flex: none; font-size: 11px; color: var(--muted); margin: 4px 14px 0; padding-bottom: 8px; }
 .change-counts button { margin-left: auto; color: var(--muted); padding: 3px; }
 .changes-panel .added { color: var(--green); }
 .changes-panel .deleted { color: var(--danger); }

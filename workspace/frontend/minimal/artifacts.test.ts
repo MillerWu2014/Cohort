@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { sessionArtifacts } from "./artifacts";
-import { ArtifactPanel } from "./ArtifactPanel";
+import { ArtifactPanel, clampInspectorSplit } from "./ArtifactPanel";
 import { I18nProvider } from "./i18n";
 import type { WorkspaceMessage, WorkspaceFile } from "../lib/types";
 const message = (attachments: unknown, sessionId = "chat") =>
@@ -112,7 +112,7 @@ it("excludes human-uploaded files and collects agent-produced local deliverables
     { fileId: "a1", filename: "people/local/notes.md" },
   ]);
 });
-it("renders the file list before selecting a preview", () => {
+it("renders the file list without a split preview area before selecting a file", () => {
   const html = renderToStaticMarkup(
     createElement(
       I18nProvider,
@@ -121,6 +121,7 @@ it("renders the file list before selecting a preview", () => {
         artifacts: [{ fileId: "a", filename: "people/report.md" }],
         preview: null,
         onOpen: () => {},
+        onDismissPreview: () => {},
         onClose: () => {},
       }),
     ),
@@ -129,8 +130,11 @@ it("renders the file list before selecting a preview", () => {
   expect(html).toContain('class="artifact-item"');
   expect(html).toContain("Files");
   expect(html).not.toContain(">Changes<");
+  expect(html).not.toContain("inspector-resizer");
+  expect(html).not.toContain("inspector-preview-pane");
+  expect(html).not.toContain("Select a file to view its content");
 });
-it("keeps the file list visible while showing document content", () => {
+it("splits into two resizable areas with a close-preview button when previewing a file", () => {
   const html = renderToStaticMarkup(
     createElement(
       I18nProvider,
@@ -143,12 +147,24 @@ it("keeps the file list visible while showing document content", () => {
           source: "storage",
         },
         onOpen: () => {},
+        onDismissPreview: () => {},
         onClose: () => {},
       }),
     ),
   );
   expect(html).toContain('class="artifact-item"');
+  expect(html).toContain("inspector-split");
+  expect(html).toContain('class="inspector-resizer"');
+  expect(html).toContain('aria-orientation="horizontal"');
+  expect(html).toContain("inspector-preview-pane");
+  expect(html).toContain('title="Close preview"');
   expect(html).toContain("<h1>Document content</h1>");
+});
+it("clamps the inspector vertical split ratio within safe bounds", () => {
+  expect(clampInspectorSplit(5)).toBe(15);
+  expect(clampInspectorSplit(95)).toBe(80);
+  expect(clampInspectorSplit(42.6)).toBe(43);
+  expect(clampInspectorSplit(Number.NaN)).toBe(38);
 });
 it("switches to the Files tab and opens the parent folder for local file previews", () => {
   const html = renderToStaticMarkup(

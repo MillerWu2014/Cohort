@@ -3,6 +3,18 @@ import type { Project } from "./api";
 
 export type ProjectSortMode = "recent" | "name";
 
+export const DEFAULT_SIDEBAR_SPLIT = 62;
+export const MIN_SIDEBAR_SPLIT = 20;
+export const MAX_SIDEBAR_SPLIT = 85;
+
+export function clampSidebarSplit(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_SIDEBAR_SPLIT;
+  return Math.max(
+    MIN_SIDEBAR_SPLIT,
+    Math.min(MAX_SIDEBAR_SPLIT, Math.round(value)),
+  );
+}
+
 export interface ChannelTimeLike {
   last_event_at?: number | null;
   created_at?: number | string | null;

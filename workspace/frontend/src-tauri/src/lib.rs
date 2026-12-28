@@ -560,27 +560,90 @@ fn bridge(app: &tauri::AppHandle, action: &str, payload: Value) -> Result<Value,
     }
     serde_json::from_slice(&output.stdout).map_err(|e| e.to_string())
 }
+fn connector_pid_file() -> PathBuf {
+    std::env::var_os("OPENAGENTS_DESKTOP_CONFIG")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| teams_root().join("desktop-local"))
+        .join("daemon.pid")
+}
+fn pid_file_matches(path: &Path, expected_pid: u32) -> bool {
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|text| text.trim().parse::<u32>().ok())
+        .map(|pid| pid == expected_pid)
+        .unwrap_or(false)
+}
 fn start_connector(app: &tauri::AppHandle, runtime: &Runtime) -> Result<(), String> {
     let status = bridge(app, "daemon-status", json!({}))?;
     if status["running"] == true {
         return Ok(());
     }
-    let mut services = runtime.services.lock().map_err(|e| e.to_string())?;
-    let script = source(app, "agent-connector")?.join("src/desktop-bridge.cjs");
-    let mut command = Command::new(binary("node", "OPENAGENTS_NODE"));
-    command
-        .args([script.to_string_lossy().as_ref(), "daemon"])
-        .env("OPENAGENTS_ENDPOINT", "http://127.0.0.1:18765")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::inherit());
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        command.process_group(0);
+    let child_pid = {
+        let mut services = runtime.services.lock().map_err(|e| e.to_string())?;
+        let existing_pid = if let Some(existing) = services.connector.as_mut() {
+            if existing.try_wait().map_err(|e| e.to_string())?.is_none() {
+                Some(existing.id())
+            } else {
+                services.connector = None;
+                None
+            }
+        } else {
+            None
+        };
+        if let Some(pid) = existing_pid {
+            pid
+        } else {
+            let script = source(app, "agent-connector")?.join("src/desktop-bridge.cjs");
+            let mut command = Command::new(binary("node", "OPENAGENTS_NODE"));
+            command
+                .args([script.to_string_lossy().as_ref(), "daemon"])
+                .env("OPENAGENTS_ENDPOINT", "http://127.0.0.1:18765")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::inherit());
+            #[cfg(unix)]
+            {
+                use std::os::unix::process::CommandExt;
+                command.process_group(0);
+            }
+            let child = command
+                .spawn()
+                .map_err(|e| format!("无法启动 Node.js Connector：{e}"))?;
+            let pid = child.id();
+            services.connector = Some(child);
+            pid
+        }
+    };
+    let pid_file = connector_pid_file();
+    for _ in 0..50 {
+        if pid_file_matches(&pid_file, child_pid) {
+            return Ok(());
+        }
+        let exited = {
+            let mut services = runtime.services.lock().map_err(|e| e.to_string())?;
+            if let Some(child) = services.connector.as_mut() {
+                if child.try_wait().map_err(|e| e.to_string())?.is_some() {
+                    services.connector = None;
+                    true
+                } else {
+                    false
+                }
+            } else {
+                true
+            }
+        };
+        if exited {
+            if bridge(app, "daemon-status", json!({}))?["running"] == true {
+                return Ok(());
+            }
+            return Err("本机连接器启动失败，请检查 Node.js 环境".into());
+        }
+        std::thread::sleep(Duration::from_millis(100));
     }
-    services.connector = Some(command.spawn().map_err(|e| e.to_string())?);
-    Ok(())
+    if bridge(app, "daemon-status", json!({}))?["running"] == true {
+        return Ok(());
+    }
+    Err("本机连接器启动超时，请重试".into())
 }
 #[tauri::command]
 async fn connector(app: tauri::AppHandle, action: String, payload: Value) -> Result<Value, String> {
@@ -1129,5 +1192,16 @@ d=sqlite3.connect(dst); assert d.execute('select body from messages').fetchone()
         assert_eq!(version_parts("Python 3.13.1"), Some((3, 13)));
         assert_eq!(version_parts("v22.12.0"), Some((22, 12)));
         assert_eq!(version_parts("no digits"), None);
+    }
+    #[test]
+    fn matches_connector_pid_file() {
+        let root = std::env::temp_dir().join(format!("teams-pid-test-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let pid_file = root.join("daemon.pid");
+        assert!(!pid_file_matches(&pid_file, 12345));
+        fs::write(&pid_file, "12345\n").unwrap();
+        assert!(pid_file_matches(&pid_file, 12345));
+        assert!(!pid_file_matches(&pid_file, 99999));
+        let _ = fs::remove_dir_all(root);
     }
 }

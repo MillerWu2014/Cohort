@@ -325,3 +325,43 @@ test("model discovery can run before choosing a required model, but saving still
   assert.equal(deepseekModels.source, "catalog");
   assert.ok(deepseekModels.models.some((m) => m.id === "deepseek-v4-flash"));
 });
+
+test("daemon startup creates missing desktop-local directory and writes pid/status files", async (t) => {
+  const { spawn } = require("child_process");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "oa-desktop-daemon-"));
+  const freshConfigDir = path.join(root, "desktop-local");
+  const prevConfig = process.env.OPENAGENTS_DESKTOP_CONFIG;
+  const bridgePath = path.join(__dirname, "..", "src", "desktop-bridge.cjs");
+  assert.equal(fs.existsSync(freshConfigDir), false);
+
+  const child = spawn(process.execPath, [bridgePath, "daemon"], {
+    env: {
+      ...process.env,
+      OPENAGENTS_DESKTOP_CONFIG: freshConfigDir,
+      OPENAGENTS_ENDPOINT: "http://127.0.0.1:18765",
+    },
+    stdio: "ignore",
+  });
+  process.env.OPENAGENTS_DESKTOP_CONFIG = freshConfigDir;
+  t.after(() => {
+    if (prevConfig === undefined) delete process.env.OPENAGENTS_DESKTOP_CONFIG;
+    else process.env.OPENAGENTS_DESKTOP_CONFIG = prevConfig;
+    try {
+      child.kill("SIGTERM");
+    } catch {}
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  const pidFile = path.join(freshConfigDir, "daemon.pid");
+  const statusFile = path.join(freshConfigDir, "daemon.status.json");
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline && (!fs.existsSync(pidFile) || !fs.existsSync(statusFile))) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.equal(fs.existsSync(pidFile), true, "daemon.pid should be written");
+  assert.equal(fs.existsSync(statusFile), true, "daemon.status.json should be written");
+  assert.equal(Number(fs.readFileSync(pidFile, "utf8").trim()), child.pid);
+
+  const status = await execute("daemon-status", {});
+  assert.equal(status.running, true);
+});
