@@ -1722,6 +1722,27 @@ pre code,
 .runtime-row .primary-button:disabled {
   opacity: 0.5;
 }
+.runtime-progress {
+  max-width: 720px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--rail);
+  border: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--muted);
+}
+.runtime-progress-detail {
+  margin: 6px 0 0;
+  padding: 8px;
+  max-height: 120px;
+  overflow: auto;
+  border-radius: 6px;
+  background: var(--paper);
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .runtime-setup > .subtle-button {
   justify-self: start;
 }

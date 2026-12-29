@@ -35,6 +35,13 @@ export const english: Record<string, string> = {
     "Python is installed, and this app’s libraries are not. Installation needs a network and can take a few minutes.",
   安装后端依赖: "Install backend libraries",
   "正在安装后端依赖…": "Installing backend libraries…",
+  "正在检测 Python 运行环境…": "Checking Python runtime…",
+  "127.0.0.1:18765 · 已使用应用内置运行环境":
+    "127.0.0.1:18765 · Using bundled runtime",
+  "127.0.0.1:18766 · 已使用应用内置运行环境":
+    "127.0.0.1:18766 · Using bundled runtime",
+  "需先就绪 Node.js 18 或更新版本": "Requires Node.js 18 or newer first",
+  "需先连接本地 API": "Requires local API connection first",
   "未找到 Node.js 18 或更新版本": "Node.js 18 or newer was not found",
   "下载 Node.js": "Download Node.js",
   后端依赖已安装: "Backend libraries installed",

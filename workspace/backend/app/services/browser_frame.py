@@ -1,12 +1,15 @@
 """Small display frames; agent captures retain their original resolution."""
 from io import BytesIO
-from PIL import Image
 
 SD_SIZE = (854, 480)
 
 
 def standard_browser_frame(data: bytes) -> bytes:
     """Fit inside 480p without stretching, cropping, or upscaling."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return data
     with Image.open(BytesIO(data)) as source:
         frame = source.convert('RGB')
         frame.thumbnail(SD_SIZE, Image.Resampling.LANCZOS)

@@ -1,0 +1,16 @@
+# AgentTeams Desktop Local Backend — minimal runtime dependencies.
+# Excludes cloud-only server dependencies (firebase-admin, pyjwt[crypto]/cryptography,
+# boto3, psycopg2-binary, redis, playwright, Pillow) so installation stays small
+# and avoids native Rust/C source builds across desktop platforms.
+fastapi>=0.121.0
+uvicorn>=0.30.0
+websockets>=12.0
+pydantic>=2.0.0
+sqlalchemy>=2.0.0,<2.1
+alembic>=1.13.0
+python-dotenv>=1.0.0
+python-multipart>=0.0.9
+httpx>=0.27.0
+openai>=1.0.0
+anthropic>=0.39.0
+markdown-it-py>=3.0.0

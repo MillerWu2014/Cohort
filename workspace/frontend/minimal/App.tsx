@@ -85,7 +85,7 @@ import {
   scrollTargetTop,
 } from "./scroll";
 import { deriveSessionTitle, isDefaultSessionTitle } from "./session-title";
-import { runtimeGaps, type RuntimeStatus } from "./runtime";
+import { runtimeGaps, type RuntimeProgress, type RuntimeStatus } from "./runtime";
 import type {
   NetworkChannel,
   WorkspaceAgent,
@@ -194,6 +194,9 @@ export default function App() {
   const [apiOnline, setApiOnline] = useState(false);
   const [runtime, setRuntime] = useState<RuntimeStatus | null>(null);
   const [preparingRuntime, setPreparingRuntime] = useState(false);
+  const [runtimeProgress, setRuntimeProgress] = useState<RuntimeProgress | null>(
+    null,
+  );
   const [loading, setLoading] = useState(true);
   const [overlay, setOverlay] = useState<Overlay>(null);
   const close = useCallback(() => setOverlay(null), []);
@@ -434,6 +437,26 @@ export default function App() {
   useEffect(() => {
     void refreshRuntime().catch(() => setRuntime(null));
   }, [refreshRuntime]);
+  useEffect(() => {
+    if (!nativeAvailable()) return;
+    let dispose: (() => void) | undefined;
+    let cancelled = false;
+    void import("@tauri-apps/api/event")
+      .then(({ listen }) =>
+        listen<RuntimeProgress>("runtime-setup-progress", (event) => {
+          if (!cancelled) setRuntimeProgress(event.payload);
+        }),
+      )
+      .then((unlisten) => {
+        if (cancelled) unlisten();
+        else dispose = unlisten;
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      dispose?.();
+    };
+  }, []);
   const recheckRuntime = () =>
     void run(async () => {
       if (!nativeAvailable()) return;
@@ -454,9 +477,14 @@ export default function App() {
   const installRuntime = () =>
     void run(async () => {
       setPreparingRuntime(true);
+      setRuntimeProgress({
+        stage: "detect",
+        message: t("正在检测 Python 运行环境…"),
+      });
       try {
         await native("prepare_python");
         setNotice(t("后端依赖已安装"));
+        setRuntimeProgress(null);
         await refreshRuntime();
         await native("start_api");
         await refreshProjects();
@@ -1993,20 +2021,34 @@ export default function App() {
               </div>
             )}
             {runtimeNeed.packages && (
-              <div className="runtime-row">
-                <span>
-                  {t(
-                    "Python 已安装，还没有本应用需要的库。安装需要网络，可能要几分钟。",
-                  )}
-                </span>
-                <button
-                  className="primary-button"
-                  disabled={preparingRuntime || busy}
-                  onClick={installRuntime}
-                >
-                  {preparingRuntime ? t("正在安装后端依赖…") : t("安装后端依赖")}
-                </button>
-              </div>
+              <>
+                <div className="runtime-row">
+                  <span>
+                    {t(
+                      "Python 已安装，还没有本应用需要的库。安装需要网络，可能要几分钟。",
+                    )}
+                  </span>
+                  <button
+                    className="primary-button"
+                    disabled={preparingRuntime || busy}
+                    onClick={installRuntime}
+                  >
+                    {preparingRuntime
+                      ? t("正在安装后端依赖…")
+                      : t("安装后端依赖")}
+                  </button>
+                </div>
+                {runtimeProgress?.message && (
+                  <div className="runtime-progress" role="status">
+                    <span>{runtimeProgress.message}</span>
+                    {runtimeProgress.detail && (
+                      <pre className="runtime-progress-detail">
+                        {runtimeProgress.detail}
+                      </pre>
+                    )}
+                  </div>
+                )}
+              </>
             )}
             {runtimeNeed.node && (
               <div className="runtime-row">
@@ -2626,6 +2668,7 @@ export default function App() {
           client={client}
           apiOnline={apiOnline}
           device={device}
+          runtime={runtime}
           theme={theme}
           setTheme={setTheme}
           displayName={displayName}

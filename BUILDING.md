@@ -6,7 +6,9 @@
 
 AgentTeams 使用 Tauri v2 打包，包含 React 界面、原生可执行文件、Python 后端源码、Connector 源码及其 npm 依赖。
 
-**当前包仍需要目标电脑安装 Python、Node.js，以及后端 Python 依赖。** 它尚未内置 Python/Node 解释器，不能作为无需准备环境的独立安装包分发。第三方智能体 CLI 也需要分别安装和授权。
+**使用 `prepare:runtime` 预准备运行时后，release 安装包会自动内置对应架构的 Python 3.13（含精简桌面后端依赖 `requirements-desktop.txt`）与 Node.js 22 LTS，目标电脑无需预先安装 Python、Node.js 或联网 `pip install`，安装后即可直接使用。** 第三方智能体 CLI 仍按需单独安装和授权。
+
+如果跳过 `prepare:runtime` 直接构建（例如日常本地调试包），应用会自动回退到 `~/.teams/runtime/venv` 或本机已安装的 Python 3.12–3.14 / Node.js 18+。
 
 当前配置默认只生成 `AgentTeams.app`。`.dmg` 需要在命令中额外指定；当前流程没有配置 Developer ID 签名和 Apple 公证。
 
@@ -106,22 +108,30 @@ workspace/frontend/src-tauri/target/release/bundle/macos/AgentTeams.app
 
 不传 `--debug` 时，Tauri 使用 release 构建。该包使用应用内的后端与 Connector 资源，适合测试实际分发行为；目标电脑仍需满足第 1 节的运行环境要求。
 
-### 同时生成应用和 DMG
+### 同时生成自包含应用和 DMG（推荐分发构建）
+
+先用 `uv` 为目标架构准备内置 Python 3.13（含 `workspace/backend/requirements-desktop.txt`）和 Node.js 22 LTS，再执行 release 打包：
 
 ```sh
-npm --prefix workspace/frontend run desktop:build -- --no-sign --bundles app,dmg
+# Apple Silicon (arm64)
+npm --prefix workspace/frontend run prepare:runtime -- --target aarch64-apple-darwin
+npm --prefix workspace/frontend run desktop:build -- --no-sign --target aarch64-apple-darwin --bundles app,dmg
+
+# Intel Mac (x86_64，需已安装 rustup target add x86_64-apple-darwin)
+npm --prefix workspace/frontend run prepare:runtime -- --target x86_64-apple-darwin
+npm --prefix workspace/frontend run desktop:build -- --no-sign --target x86_64-apple-darwin --bundles app,dmg
 ```
 
 产物目录：
 
 ```text
-workspace/frontend/src-tauri/target/release/bundle/macos/AgentTeams.app
-workspace/frontend/src-tauri/target/release/bundle/dmg/*.dmg
+workspace/frontend/src-tauri/target/<target>/release/bundle/macos/AgentTeams.app
+workspace/frontend/src-tauri/target/<target>/release/bundle/dmg/*.dmg
 ```
 
-`.dmg` 是安装介质，不会额外打入 Python、Node 或智能体 CLI。此命令的参数已与当前 Tauri CLI 核对；此前完成的本机构建验证为 `.app`，DMG 生成尚未单独验收。
+构建完成后如需清理暂存的内置运行时，可执行 `npm --prefix workspace/frontend run clean:runtime`（下载缓存保留在 `~/.cache/agentteams-runtime`）。
 
-上述命令默认构建当前电脑架构。本机已验收的是 macOS arm64。GitHub Actions 另构建 macOS Intel、Windows x64 和 Linux x64 的安装包，从该次运行的 Artifacts 下载。通用二进制仍未构建。
+上述命令已在本机完成 macOS Apple Silicon (`aarch64`) 与 macOS Intel (`x86_64`) 自包含 DMG 构建与纯净环境验收。GitHub Actions 同步构建 macOS arm64、macOS Intel、Windows x64 和 Linux x64 的自包含安装包。通用二进制仍未构建。
 
 ## 5. 安装与启动
 
@@ -141,7 +151,14 @@ workspace/frontend/src-tauri/target/release/bundle/dmg/*.dmg
 
 ## 6. 显式指定 Python / Node
 
-应用会检查 `~/.teams/nodejs`、Miniconda/Anaconda、Homebrew 等已配置的候选目录，最后尝试系统 PATH。可用以下环境变量指定可执行文件的绝对路径：
+应用按以下优先级解析运行时：
+
+1. 环境变量 `OPENAGENTS_PYTHON` / `OPENAGENTS_NODE`（显式覆盖，用于开发调试）
+2. 应用内置运行时 `Resources/runtime/python` 与 `Resources/runtime/node`（自包含安装包默认命中）
+3. 托管目录 `~/.teams/runtime/venv`、`~/.teams/nodejs`
+4. 系统常见目录、版本管理器（Homebrew、python.org Framework、Miniconda/Anaconda、nvm/fnm/volta/pyenv/mise）与登录 Shell `PATH`
+
+可用以下环境变量显式指定可执行文件的绝对路径：
 
 | 变量 | 用途 |
 | --- | --- |
@@ -196,7 +213,7 @@ OPENAGENTS_NODE="$(command -v node)" \
 | `Workflow validation` | 校验 Actions YAML、表达式和 shell 命令 |
 | `Check commit messages` | PR 提交信息检查 |
 
-分支推送和 PR 的安装包从该次运行的 **Artifacts** 下载，保留 14 天。macOS 应用先经过 `ditto` 归档，以保留应用结构与可执行权限。推送 `v*` 标签时，四个平台的安装包会创建或更新同名 GitHub Release。流程不发布 npm 包；目标电脑依然需要 Python、Node 和后端依赖。
+分支推送和 PR 的安装包从该次运行的 **Artifacts** 下载，保留 14 天。macOS 应用先经过 `ditto` 归档，以保留应用结构与可执行权限。推送 `v*` 标签时，四个平台的自包含安装包（内置 Python 3.13 + Node 22 LTS）会创建或更新同名 GitHub Release。流程不发布 npm 包。
 
 手动运行 `AgentTeams Desktop` 时，可以关闭 `build_packages`，只检查前端。手动运行 `AgentTeams Backend` 时，`suite=full` 会执行完整历史后端套件。
 
