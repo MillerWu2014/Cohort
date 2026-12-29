@@ -34,6 +34,7 @@ import {
 } from "./clipboard";
 import { useI18n } from "./i18n";
 import { mentionQuery, mentionSpans, type MentionAgent } from "./mentions";
+import { appendMentionText } from "./roster";
 import type { Client, Preview, Run } from "./model";
 import type { WorkspaceAgent, WorkspaceFile } from "../lib/types";
 
@@ -41,6 +42,7 @@ export interface ComposerHandle {
   focus: () => void;
   appendQuote: (content: string) => void;
   appendReference: (filename: string) => void;
+  appendMention: (agentName: string) => void;
   clear: () => void;
 }
 
@@ -162,6 +164,22 @@ export const Composer = forwardRef<
           }),
         );
         requestAnimationFrame(() => input.current?.focus());
+      },
+      appendMention: (agentName: string) => {
+        let nextCaret = 0;
+        setDraft((d) => {
+          const next = appendMentionText(d, agentName);
+          nextCaret = next.length;
+          return next;
+        });
+        setMentionHidden(true);
+        requestAnimationFrame(() => {
+          const el = input.current;
+          if (!el) return;
+          el.focus();
+          el.setSelectionRange(nextCaret, nextCaret);
+          setCaret(nextCaret);
+        });
       },
       clear: () => {
         setDraft("");

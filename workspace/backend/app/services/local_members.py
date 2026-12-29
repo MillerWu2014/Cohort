@@ -8,15 +8,66 @@ one project.
 SQLite only. The hosted database keeps using signed-in accounts.
 """
 
+from collections.abc import Iterable
 import os
 import secrets
 import socket
 from urllib.parse import urlencode
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app.models import User
+from app.models import User, Workspace
+
+
+def is_local_project(workspace: Workspace | None) -> bool:
+    return bool(
+        workspace is not None
+        and isinstance(workspace.settings, dict)
+        and workspace.settings.get("local_project") is True
+    )
+
+
+def share_local_project_agents(
+    db: Session,
+    workspace: Workspace | None,
+    agent_names: Iterable[str] | None = None,
+) -> None:
+    """Grant every member of a local project read+act access to its agents."""
+    if not is_local_project(workspace):
+        return
+    from app.models import WorkspaceMember
+    from app.services.access_model import create_grant, get_or_create_builtin_groups
+    from app.services.personal_assistant import is_yumi
+
+    if agent_names is None:
+        names = list(db.execute(
+            select(WorkspaceMember.agent_name).where(
+                WorkspaceMember.workspace_id == workspace.id,
+                WorkspaceMember.status != "removed",
+            )
+        ).scalars().all())
+    else:
+        names = [name for name in agent_names if name]
+    if not names:
+        return
+    groups = get_or_create_builtin_groups(db, str(workspace.id))
+    everyone = groups.get("everyone")
+    if everyone is None:
+        return
+    for name in names:
+        if is_yumi(db, str(workspace.id), name):
+            continue
+        create_grant(
+            db,
+            str(workspace.id),
+            resource_kind="agent",
+            resource_id=name,
+            grantee_kind="group",
+            grantee_id=everyone.id,
+            rights=["read", "act"],
+            granted_by="system:local_project",
+        )
 
 
 def _sqlite(db: Session) -> bool:

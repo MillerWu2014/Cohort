@@ -23,7 +23,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.access import ROLE_RANK, resolve_current_user
-from app.services.local_members import clean_display_name, issue as issue_member_token
+from app.services.local_members import (
+    clean_display_name,
+    issue as issue_member_token,
+    share_local_project_agents,
+)
 from app.database import get_db
 from app.models import (
     Channel,
@@ -271,6 +275,7 @@ def accept_invite(
     # A named join is one person. Binding the invite to them consumes it.
     if local_join:
         invite.email = user.email
+        share_local_project_agents(db, workspace)
     member_token = (
         issue_member_token(db, str(workspace.id), str(user.id), membership.role, user.display_name or "")
         if local_join else None

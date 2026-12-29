@@ -232,6 +232,9 @@ async def _handle_agent_join(event: Event, ctx: PipelineContext) -> Optional[Eve
     workspace.last_activity_at = now
     db.flush()
 
+    from app.services.local_members import share_local_project_agents
+    share_local_project_agents(db, workspace, [agent_name])
+
     # Enrich event metadata with resolved info + session_id so the
     # router returns it to the joining client.
     event.metadata["role"] = existing.role if existing else role
@@ -708,8 +711,12 @@ def _can_change_agent_membership(event, ctx, channel, agent_name, *, adding):
         return False
     if viewer.is_agent:
         return legacy_allowed
-    return bool(viewer.email in channel_participant_emails(db, channel)
-                and member and can_use_agent(db, str(workspace.id), viewer, member))
+    from app.services.local_members import is_local_project
+    in_channel = (
+        viewer.email in channel_participant_emails(db, channel)
+        or (is_local_project(workspace) and bool(viewer.email))
+    )
+    return bool(in_channel and member and can_use_agent(db, str(workspace.id), viewer, member))
 
 
 async def _handle_channel_join(event: Event, ctx: PipelineContext) -> Optional[Event]:
