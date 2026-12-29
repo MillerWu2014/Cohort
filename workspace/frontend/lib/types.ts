@@ -1194,6 +1194,7 @@ export interface NetworkAgent {
 
 export interface NetworkChannel {
   visibility?: ChannelVisibility;
+  owner_email?: string | null;
   director_email?: string | null;
   created_by?: string | null;
 }

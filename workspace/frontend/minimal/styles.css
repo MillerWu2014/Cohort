@@ -732,6 +732,53 @@ pre code,
   border-radius: 4px;
   white-space: nowrap;
 }
+.session-vis-icon {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  opacity: 0.65;
+}
+.session-vis-icon.public {
+  color: var(--green);
+  opacity: 0.9;
+}
+.session-vis-icon.private {
+  color: var(--muted);
+}
+.visibility-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+button.visibility-pill:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--ink);
+}
+.visibility-pill.public {
+  color: var(--green);
+  border-color: color-mix(in srgb, var(--green) 32%, var(--line));
+  background: color-mix(in srgb, var(--green) 10%, transparent);
+}
+button.visibility-pill.public:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--green) 16%, transparent);
+  color: var(--green);
+}
+.visibility-pill.readonly {
+  cursor: default;
+}
 .header-actions {
   display: flex;
   align-items: center;
@@ -1232,13 +1279,54 @@ pre code,
   display: inline-flex;
   color: var(--muted);
 }
-.chip.chip-pasted {
+.chip.chip-pasted,
+.chip.chip-quote {
   align-items: stretch;
   gap: 8px;
   padding: 6px 8px;
   border-radius: 7px;
   border: 1px solid var(--line);
   max-width: 280px;
+}
+.chip.chip-quote {
+  border-left: 2.5px solid var(--mention);
+  max-width: 320px;
+}
+.selection-popover {
+  position: fixed;
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  box-shadow:
+    0 6px 20px rgba(15, 23, 42, 0.12),
+    0 1px 3px rgba(15, 23, 42, 0.06);
+  animation: fade-in 100ms ease-out;
+}
+.selection-popover button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.selection-popover button:hover {
+  background: var(--hover);
+}
+.selection-popover-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--line);
+  margin: 0 2px;
+  flex-shrink: 0;
 }
 .chip-pasted-body {
   display: flex;
