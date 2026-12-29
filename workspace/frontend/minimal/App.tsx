@@ -32,6 +32,7 @@ import {
   Folder,
   FolderOpen,
   Globe,
+  Link2,
   Lock,
   PanelRight,
   Plus,
@@ -1304,14 +1305,8 @@ export default function App() {
     return native<string>("file_path", { root: project.directory || device?.defaultDirectory, relative: link.path });
   };
   const artifacts = useMemo(
-    () =>
-      sessionArtifacts(
-        session,
-        messages,
-        sessionFiles,
-        project?.directory || "",
-      ),
-    [session, messages, sessionFiles, project?.directory],
+    () => sessionArtifacts(session, messages, sessionFiles),
+    [session, messages, sessionFiles],
   );
   const attachmentStamp = artifacts.map(file => file.fileId || file.filename).join("\n");
   useEffect(() => {
@@ -1578,12 +1573,18 @@ export default function App() {
                 >
                   <Plus />
                 </IconButton>
+                <IconButton
+                  title={t("加入局域网项目")}
+                  onClick={() => setOverlay("join")}
+                >
+                  <Link2 />
+                </IconButton>
                 <div
                   className="tree-menu-anchor"
                   onMouseDown={(event) => event.stopPropagation()}
                 >
                   <IconButton
-                    title={t("项目排序与更多")}
+                    title={t("项目排序")}
                     onClick={() => setProjectsMenuOpen((open) => !open)}
                   >
                     <SlidersHorizontal />
@@ -1611,18 +1612,6 @@ export default function App() {
                       >
                         <span>{t("按名称排序")}</span>
                         {projectSort === "name" && <Check size={13} />}
-                      </button>
-                      <div className="tree-popover-divider" />
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setProjectsMenuOpen(false);
-                          setOverlay("join");
-                        }}
-                      >
-                        <Share2 size={13} />
-                        <span>{t("加入局域网会话")}</span>
                       </button>
                     </div>
                   )}
@@ -2656,6 +2645,7 @@ export default function App() {
           busy={busy}
           run={run}
           onClose={close}
+          onJoin={() => setOverlay("join")}
           notice={setNotice}
           onConnector={async (enabled) => {
             await native("connector", {

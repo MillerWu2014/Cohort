@@ -549,6 +549,16 @@ fn runtime_report(app: &tauri::AppHandle) -> RuntimeReport {
 fn runtime_status(app: tauri::AppHandle) -> RuntimeReport {
     runtime_report(&app)
 }
+fn validate_https_url(raw: &str) -> Result<&str, String> {
+    let url = raw.trim();
+    if url.is_empty()
+        || !url.starts_with("https://")
+        || url.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return Err("仅支持打开有效的 https:// 链接".into());
+    }
+    Ok(url)
+}
 #[tauri::command]
 fn open_runtime_install(target: String) -> Result<(), String> {
     let url = match target.as_str() {
@@ -557,6 +567,11 @@ fn open_runtime_install(target: String) -> Result<(), String> {
         _ => return Err("未知的运行环境".into()),
     };
     open_https(url)
+}
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    let checked = validate_https_url(&url)?;
+    open_https(checked)
 }
 fn emit_runtime_progress(app: &tauri::AppHandle, stage: &str, message: &str, detail: &str) {
     let _ = app.emit(
@@ -1466,6 +1481,7 @@ pub fn run() {
             start_api,
             runtime_status,
             open_runtime_install,
+            open_external_url,
             prepare_python,
             connector,
             connector_login,
@@ -1661,5 +1677,16 @@ d=sqlite3.connect(dst); assert d.execute('select body from messages').fetchone()
         assert!(pid_file_matches(&pid_file, 12345));
         assert!(!pid_file_matches(&pid_file, 99999));
         let _ = fs::remove_dir_all(root);
+    }
+    #[test]
+    fn external_url_requires_https_without_whitespace() {
+        assert_eq!(
+            validate_https_url("https://github.com/anthropics/skills/tree/HEAD/skills/claude-api").unwrap(),
+            "https://github.com/anthropics/skills/tree/HEAD/skills/claude-api"
+        );
+        assert!(validate_https_url("http://github.com/anthropics/skills").is_err());
+        assert!(validate_https_url("javascript:alert(1)").is_err());
+        assert!(validate_https_url("https://github.com/a b").is_err());
+        assert!(validate_https_url("").is_err());
     }
 }

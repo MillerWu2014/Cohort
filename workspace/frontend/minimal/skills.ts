@@ -1,5 +1,10 @@
 import { BUILTIN_SKILLS } from "./skill-catalog";
-import type { RegistrySkill, WorkspaceAgent } from "../lib/types";
+import type {
+  RegistrySkill,
+  WorkspaceAgent,
+  WorkspaceCustomSkill,
+} from "../lib/types";
+
 export interface HubSkill {
   id: string;
   installId: string;
@@ -11,9 +16,17 @@ export interface HubSkill {
   author: string;
   sourceRepo?: string;
   sourcePath?: string;
+  version?: string;
   versionId?: string;
+  license?: string;
+  installCount?: number;
+  packageType?: "md" | "zip";
   mirrored?: boolean;
+  isProjectSkill?: boolean;
+  localFileId?: string;
+  localFilename?: string;
 }
+
 export function mergeSkillCatalog(registry: RegistrySkill[]): HubSkill[] {
   const rows: HubSkill[] = BUILTIN_SKILLS.map((row) => ({
     ...row,
@@ -38,7 +51,12 @@ export function mergeSkillCatalog(registry: RegistrySkill[]): HubSkill[] {
       author: skill.namespaceName || skill.namespace,
       sourceRepo: version?.sourceRepo || builtin?.sourceRepo,
       sourcePath: version?.sourcePath || builtin?.sourcePath,
+      version: version?.version || undefined,
       versionId: version?.id,
+      license: version?.license || undefined,
+      installCount:
+        typeof skill.installCount === "number" ? skill.installCount : undefined,
+      packageType: version?.packageType,
       mirrored: version?.sourceMode === "mirrored",
     };
     if (index >= 0) rows[index] = row;
@@ -46,6 +64,61 @@ export function mergeSkillCatalog(registry: RegistrySkill[]): HubSkill[] {
   }
   return rows;
 }
+
+export function customSkillToHubSkill(skill: WorkspaceCustomSkill): HubSkill {
+  return {
+    id: skill.id,
+    installId: skill.id,
+    name: skill.name,
+    description: skill.description || "",
+    category: "custom",
+    tags: skill.tags || [],
+    author: skill.author || "",
+    version: skill.version,
+    versionId: skill.versionId,
+    packageType: skill.packageType,
+    mirrored: true,
+    isProjectSkill: true,
+    localFileId: skill.fileId,
+    localFilename: skill.filename,
+  };
+}
+
+const GITHUB_REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+
+export function skillExternalUrl(
+  skill: Pick<HubSkill, "sourceRepo" | "sourcePath">,
+): string | null {
+  const repo = (skill.sourceRepo || "").trim().replace(/\/+$/, "");
+  if (!repo) return null;
+  const rawPath = (skill.sourcePath || "").trim().replace(/^\/+|\/+$/g, "");
+  const segments = rawPath ? rawPath.split("/").filter(Boolean) : [];
+  if (segments.some((seg) => seg === "." || seg === "..")) return null;
+  const encodedPath = segments.map((seg) => encodeURIComponent(seg)).join("/");
+
+  if (repo.startsWith("https://")) {
+    try {
+      const parsed = new URL(repo);
+      if (parsed.protocol !== "https:") return null;
+      return parsed.toString();
+    } catch {
+      return null;
+    }
+  }
+  if (!GITHUB_REPO_RE.test(repo)) return null;
+  if (!encodedPath) return `https://github.com/${repo}`;
+  return `https://github.com/${repo}/tree/HEAD/${encodedPath}`;
+}
+
+export function isGitHubUrl(url: string | null | undefined): boolean {
+  if (!url) return false;
+  try {
+    return new URL(url).hostname === "github.com";
+  } catch {
+    return false;
+  }
+}
+
 export function skillInstallState(
   agent: WorkspaceAgent,
   skill: Pick<HubSkill, "id" | "installId">,
@@ -73,6 +146,7 @@ export function skillInstallState(
     ? "installed"
     : "available";
 }
+
 export function compatibleSkillAgent(
   agent: WorkspaceAgent,
   skill: Pick<HubSkill, "mirrored">,
