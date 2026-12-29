@@ -1,4 +1,5 @@
 import { Composer, type ComposerHandle } from "./Composer";
+import { SelectionPopover } from "./SelectionPopover";
 import { ExecutionTrail } from "./ExecutionTrail";
 import { ChatMessageActions } from "./ChatMessageActions";
 import { waitingRequests, originalRequest } from "./execution";
@@ -30,6 +31,8 @@ import {
   FileText,
   Folder,
   FolderOpen,
+  Globe,
+  Lock,
   PanelRight,
   Plus,
   Settings,
@@ -79,6 +82,13 @@ import {
   scrollTargetTop,
 } from "./scroll";
 import { deriveSessionTitle, isDefaultSessionTitle } from "./session-title";
+import {
+  canManageSessionVisibility,
+  isProjectShareable,
+  nextSessionVisibility,
+  normalizeSessionVisibility,
+  type SessionVisibility,
+} from "./session-visibility";
 import { runtimeGaps, type RuntimeProgress, type RuntimeStatus } from "./runtime";
 import type {
   NetworkChannel,
@@ -231,8 +241,12 @@ export default function App() {
     channel: string;
     title: string;
     participants: string[];
+    visibility: SessionVisibility;
+    canManageVisibility: boolean;
     renaming: boolean;
   } | null>(null);
+  const [draftVisibility, setDraftVisibility] =
+    useState<SessionVisibility>("private");
   const [busy, setBusy] = useState(false);
   const composerRef = useRef<ComposerHandle>(null);
   const pendingReference = useRef("");
@@ -547,6 +561,7 @@ export default function App() {
     setMessages([]);
     setAgents([]);
     setTeamMembers([]);
+    setDraftVisibility("private");
     composerRef.current?.clear();
     setPreviewSafe(null);
     let stopped = false;
@@ -814,6 +829,35 @@ export default function App() {
       setNotice(t("名称已更新"));
     });
   };
+  const setSessionVisibility = async (
+    target: Project,
+    channel: string,
+    visibility: SessionVisibility,
+  ) => {
+    const targetClient =
+      projectKey(target) === activeSlug && client ? client : projectApi(target);
+    const key = projectKey(target);
+    setSessionMenu(null);
+    await run(async () => {
+      await targetClient.updateChannelAccess(channel, { visibility });
+      const patchRows = (rows: NetworkChannel[]) =>
+        rows.map((row) =>
+          channelName(row) === channel ? { ...row, visibility } : row,
+        );
+      setSessionsByProject((current) => ({
+        ...current,
+        [key]: patchRows(current[key] || []),
+      }));
+      if (key === activeSlug) {
+        setSessions((current) => patchRows(current));
+      }
+      setNotice(
+        visibility === "public"
+          ? t("已对项目成员公开")
+          : t("已设为仅自己可见"),
+      );
+    });
+  };
   const copySession = async (
     target: Project,
     channel: string,
@@ -911,6 +955,9 @@ export default function App() {
           title: autoTitle || t("新会话"),
           participants: addressed.names,
           creatorId: project?.memberEmail || "local@localhost",
+          ...(isProjectShareable(project)
+            ? { visibility: draftVisibility }
+            : {}),
         });
         channel = created.sessionId;
       } else {
@@ -1431,6 +1478,9 @@ export default function App() {
     const name = channelName(s);
     const isActive = key === activeSlug && name === session && view === "chat";
     const age = formatRelativeAge(s);
+    const shareable = isProjectShareable(targetProject);
+    const visibility = normalizeSessionVisibility(s.visibility);
+    const canToggleVis = canManageSessionVisibility(s, targetProject);
     return (
       <div
         className={`session-row${indented ? " indented" : ""}`}
@@ -1439,11 +1489,13 @@ export default function App() {
           event.preventDefault();
           setSessionMenu({
             x: Math.min(event.clientX, window.innerWidth - 288),
-            y: Math.min(event.clientY, window.innerHeight - 196),
+            y: Math.min(event.clientY, window.innerHeight - 236),
             project: targetProject,
             channel: name,
             title: s.title || t("未命名会话"),
             participants: s.participants || [],
+            visibility,
+            canManageVisibility: canToggleVis,
             renaming: false,
           });
         }}
@@ -1454,6 +1506,23 @@ export default function App() {
           onClick={() => openSessionInProject(targetProject, name)}
           title={s.title || name}
         >
+          {shareable && (
+            <span
+              className={`session-vis-icon ${visibility}`}
+              title={
+                visibility === "public"
+                  ? t("对项目成员公开")
+                  : t("仅自己可见")
+              }
+              aria-hidden="true"
+            >
+              {visibility === "public" ? (
+                <Globe size={11} />
+              ) : (
+                <Lock size={11} />
+              )}
+            </span>
+          )}
           <span className="session-title-text">
             {s.title || t("未命名会话")}
           </span>
@@ -1791,6 +1860,22 @@ export default function App() {
                 >
                   {t("重命名")}
                 </button>
+                {sessionMenu.canManageVisibility && (
+                  <button
+                    role="menuitem"
+                    onClick={() =>
+                      void setSessionVisibility(
+                        sessionMenu.project,
+                        sessionMenu.channel,
+                        nextSessionVisibility(sessionMenu.visibility),
+                      )
+                    }
+                  >
+                    {sessionMenu.visibility === "private"
+                      ? t("对项目成员公开")
+                      : t("设为仅自己可见")}
+                  </button>
+                )}
                 <button
                   role="menuitem"
                   onClick={() =>
@@ -1891,6 +1976,60 @@ export default function App() {
             {view === "chat" && !project?.directory && (
               <span className="context-badge">{t("自由对话 · .teams")}</span>
             )}
+            {view === "chat" &&
+              isProjectShareable(project) &&
+              (() => {
+                const currentVis = activeSession
+                  ? normalizeSessionVisibility(activeSession.visibility)
+                  : draftVisibility;
+                const canToggle = canManageSessionVisibility(
+                  activeSession,
+                  project,
+                );
+                const labelText =
+                  currentVis === "public"
+                    ? t("对项目成员公开")
+                    : t("仅自己可见");
+                const Icon = currentVis === "public" ? Globe : Lock;
+                if (!canToggle) {
+                  return (
+                    <span
+                      className={`visibility-pill readonly ${currentVis}`}
+                      title={labelText}
+                    >
+                      <Icon size={11} />
+                      <span>{labelText}</span>
+                    </span>
+                  );
+                }
+                return (
+                  <button
+                    type="button"
+                    className={`visibility-pill ${currentVis}`}
+                    disabled={busy}
+                    title={
+                      currentVis === "private"
+                        ? t("点击切换为对项目成员公开")
+                        : t("点击切换为仅自己可见")
+                    }
+                    onClick={() => {
+                      const next = nextSessionVisibility(currentVis);
+                      if (activeSession && project) {
+                        void setSessionVisibility(
+                          project,
+                          channelName(activeSession),
+                          next,
+                        );
+                      } else {
+                        setDraftVisibility(next);
+                      }
+                    }}
+                  >
+                    <Icon size={11} />
+                    <span>{labelText}</span>
+                  </button>
+                );
+              })()}
           </div>
           <div className="header-actions">
             {project && (
@@ -2232,6 +2371,14 @@ export default function App() {
                         <article
                           key={item.message.messageId}
                           data-ui-message
+                          data-message-id={item.message.messageId}
+                          data-message-speaker={
+                            item.message.senderType === "human"
+                              ? isOwnMessage(item.message, selfEmail)
+                                ? selfName
+                                : item.message.senderName || t("我")
+                              : selectedLabel(item.message.senderName)
+                          }
                           data-turn={markerIds.has(item.message.messageId) ? item.message.messageId : undefined}
                           className={`message ${item.message.senderType === "human" ? "human" : "agent"}`}
                         >
@@ -2284,7 +2431,20 @@ export default function App() {
                             />
                             {(item.message.messageType || "chat") === "chat" && !item.message.metadata?.recalled && <ChatMessageActions
                               message={item.message}
-                              onQuote={() => composerRef.current?.appendQuote(item.message.content)}
+                              onQuote={() =>
+                                composerRef.current?.appendQuote(
+                                  item.message.content,
+                                  {
+                                    speaker:
+                                      item.message.senderType === "human"
+                                        ? isOwnMessage(item.message, selfEmail)
+                                          ? selfName
+                                          : item.message.senderName || t("我")
+                                        : selectedLabel(item.message.senderName),
+                                    messageId: item.message.messageId,
+                                  },
+                                )
+                              }
                               onRegenerate={item.message.senderType !== "human" && originalRequest(messages, item.message, selfEmail) ? () => requestAgain(item.message) : undefined}
                             />}
                             <MessageAssignment
@@ -2336,6 +2496,16 @@ export default function App() {
                     <div ref={end} />
                   </div>
                   </div>
+                  <SelectionPopover
+                    containerRef={scroll}
+                    onAddToChat={(quote) =>
+                      composerRef.current?.appendQuote(quote.text, quote)
+                    }
+                    onAskAgent={(quote) =>
+                      composerRef.current?.askWithQuote(quote.text, quote)
+                    }
+                    onCopy={() => setNotice(t("已复制选中内容"))}
+                  />
                 </div>
                 <Composer
                   ref={composerRef}

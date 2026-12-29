@@ -279,3 +279,96 @@ def test_local_project_listing_backfills_grants_for_existing_agents(monkeypatch,
 
     after = remote.get("/v1/discover", params={"network": slug}, headers=member_headers).json()["data"]["agents"]
     assert any(a["address"] == "openagents:legacy-agent" and a["can_start_thread"] for a in after)
+
+
+def test_local_project_channel_visibility_toggle_for_lan_members(monkeypatch):
+    monkeypatch.setenv("LOCAL_LAN_GUARD", "1")
+    local = TestClient(app, client=("127.0.0.1", 50000))
+    remote = TestClient(app, client=("192.0.2.8", 9))
+
+    project = local.post("/v1/local/projects", json={"name": "SharedChats"}).json()["data"]
+    slug, token = project["slug"], project["token"]
+    owner_headers = {"X-Workspace-Token": token}
+
+    # Join two LAN members.
+    inv1 = local.post(f"/v1/workspaces/{slug}/invites", json={"role": "member"}, headers=owner_headers).json()["data"]
+    alice = remote.post(f"/v1/invites/{inv1['code']}/accept", json={"displayName": "Alice"}).json()["data"]
+    alice_headers = {"Authorization": f"Bearer {alice['memberToken']}"}
+
+    inv2 = local.post(f"/v1/workspaces/{slug}/invites", json={"role": "member"}, headers=owner_headers).json()["data"]
+    bob = remote.post(f"/v1/invites/{inv2['code']}/accept", json={"displayName": "Bob"}).json()["data"]
+    bob_headers = {"Authorization": f"Bearer {bob['memberToken']}"}
+
+    # Host creates a session (desktop sends creatorId=local@localhost → private by default).
+    host_chat = local.post(
+        "/v1/events",
+        headers=owner_headers,
+        json={
+            "network": slug,
+            "type": "network.channel.create",
+            "source": "human:local@localhost",
+            "target": "core",
+            "payload": {"title": "主机讨论", "sender_id": "local@localhost"},
+        },
+    )
+    assert host_chat.status_code == 200, host_chat.text
+    host_ch = host_chat.json()["data"]["metadata"]["channel_name"]
+    assert host_chat.json()["data"]["metadata"]["visibility"] == "private"
+
+    def visible_channels(headers):
+        rows = remote.get("/v1/discover", params={"network": slug}, headers=headers).json()["data"]["channels"]
+        return {c["address"].removeprefix("channel/"): c for c in rows}
+
+    assert host_ch not in visible_channels(alice_headers)
+
+    # Host switches the session to public via PATCH /v1/channels/{name}.
+    make_public = local.patch(
+        f"/v1/channels/{host_ch}",
+        headers=owner_headers,
+        json={"network": slug, "visibility": "public"},
+    )
+    assert make_public.status_code == 200, make_public.text
+    alice_seen = visible_channels(alice_headers)
+    assert host_ch in alice_seen and alice_seen[host_ch]["visibility"] == "public"
+
+    # Non-owner LAN member cannot lock the host's session.
+    denied = remote.patch(
+        f"/v1/channels/{host_ch}",
+        headers=alice_headers,
+        json={"network": slug, "visibility": "private"},
+    )
+    assert denied.status_code == 403
+
+    # Host switches it back to private → hidden again from non-participants.
+    make_private = local.patch(
+        f"/v1/channels/{host_ch}",
+        headers=owner_headers,
+        json={"network": slug, "visibility": "private"},
+    )
+    assert make_private.status_code == 200, make_private.text
+    assert host_ch not in visible_channels(alice_headers)
+
+    # LAN member Alice creates her own session (private by default) and opens it to project members.
+    alice_chat = remote.post(
+        "/v1/events",
+        headers=alice_headers,
+        json={
+            "network": slug,
+            "type": "network.channel.create",
+            "source": "human:user",
+            "target": "core",
+            "payload": {"title": "Alice 的会话"},
+        },
+    )
+    assert alice_chat.status_code == 200, alice_chat.text
+    alice_ch = alice_chat.json()["data"]["metadata"]["channel_name"]
+    assert alice_ch not in visible_channels(bob_headers)
+
+    alice_open = remote.patch(
+        f"/v1/channels/{alice_ch}",
+        headers=alice_headers,
+        json={"network": slug, "visibility": "public"},
+    )
+    assert alice_open.status_code == 200, alice_open.text
+    bob_seen = visible_channels(bob_headers)
+    assert alice_ch in bob_seen and bob_seen[alice_ch]["visibility"] == "public"

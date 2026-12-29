@@ -16,6 +16,7 @@ import {
   Loader2,
   Paperclip,
   Plus,
+  Quote,
   ShieldCheck,
   X,
 } from "lucide-react";
@@ -34,12 +35,22 @@ import {
 import { useI18n } from "./i18n";
 import { mentionQuery, mentionSpans, type MentionAgent } from "./mentions";
 import { appendMentionText } from "./roster";
+import {
+  cleanSelectedText,
+  composeQuotedMessage,
+  formatQuoteMarkdown,
+  quotePreviewSnippet,
+  type QuoteSnippet,
+} from "./selection-quote";
 import type { Client, Preview, Run } from "./model";
 import type { WorkspaceAgent, WorkspaceFile } from "../lib/types";
 
+export type QuoteMeta = Omit<QuoteSnippet, "id" | "text">;
+
 export interface ComposerHandle {
   focus: () => void;
-  appendQuote: (content: string) => void;
+  appendQuote: (content: string, meta?: QuoteMeta) => void;
+  askWithQuote: (content: string, meta?: QuoteMeta) => void;
   appendReference: (filename: string) => void;
   appendMention: (agentName: string) => void;
   clear: () => void;
@@ -113,10 +124,12 @@ export const Composer = forwardRef<
   const [mentionIndex, setMentionIndex] = useState(0);
   const [mentionHidden, setMentionHidden] = useState(false);
   const [attachments, setAttachments] = useState<WorkspaceFile[]>([]);
+  const [quotes, setQuotes] = useState<QuoteSnippet[]>([]);
   const [pastedTexts, setPastedTexts] = useState<
     Record<string, PastedTextStats>
   >({});
   const pastedSeq = useRef(0);
+  const quoteSeq = useRef(0);
   const composing = useRef(false);
   const lastCompositionEndAt = useRef(0);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -129,6 +142,7 @@ export const Composer = forwardRef<
     setMentionIndex(0);
     setMentionHidden(false);
     setAttachments([]);
+    setQuotes([]);
     setPastedTexts({});
     composing.current = false;
     lastCompositionEndAt.current = 0;
@@ -140,15 +154,65 @@ export const Composer = forwardRef<
       focus: () => {
         input.current?.focus();
       },
-      appendQuote: (content: string) => {
-        setDraft(
-          (current) =>
-            `${current}${current ? "\n\n" : ""}${content
-              .split("\n")
-              .map((line) => `> ${line}`)
-              .join("\n")}\n\n`,
-        );
+      appendQuote: (content: string, meta?: QuoteMeta) => {
+        const cleaned = cleanSelectedText(content);
+        if (!cleaned) return;
+        const id = `quote-${++quoteSeq.current}`;
+        setQuotes((current) => [
+          ...current,
+          {
+            id,
+            text: cleaned,
+            speaker: meta?.speaker,
+            messageId: meta?.messageId,
+            ...(meta?.codeLanguage !== undefined
+              ? { codeLanguage: meta.codeLanguage }
+              : {}),
+          },
+        ]);
         requestAnimationFrame(() => input.current?.focus());
+      },
+      askWithQuote: (content: string, meta?: QuoteMeta) => {
+        const cleaned = cleanSelectedText(content);
+        if (cleaned) {
+          const id = `quote-${++quoteSeq.current}`;
+          setQuotes((current) => [
+            ...current,
+            {
+              id,
+              text: cleaned,
+              speaker: meta?.speaker,
+              messageId: meta?.messageId,
+              ...(meta?.codeLanguage !== undefined
+                ? { codeLanguage: meta.codeLanguage }
+                : {}),
+            },
+          ]);
+        }
+        let nextCaret = 0;
+        setDraft((current) => {
+          const el = input.current;
+          const pos = el?.selectionStart ?? current.length;
+          const endPos = el?.selectionEnd ?? pos;
+          if (mentionQuery(current, pos)) {
+            nextCaret = pos;
+            return current;
+          }
+          const prefix =
+            pos > 0 && !/[\s\n]/.test(current[pos - 1]) ? " @" : "@";
+          const next =
+            current.slice(0, pos) + prefix + current.slice(endPos);
+          nextCaret = pos + prefix.length;
+          return next;
+        });
+        setMentionHidden(false);
+        requestAnimationFrame(() => {
+          const el = input.current;
+          if (!el) return;
+          el.focus();
+          el.setSelectionRange(nextCaret, nextCaret);
+          setCaret(nextCaret);
+        });
       },
       appendReference: (name: string) => {
         setDraft((d) =>
@@ -180,6 +244,7 @@ export const Composer = forwardRef<
         setDraft("");
         setCaret(0);
         setAttachments([]);
+        setQuotes([]);
         setPastedTexts({});
         setMentionHidden(false);
       },
@@ -255,6 +320,31 @@ export const Composer = forwardRef<
     });
   };
 
+  const removeQuote = (quoteId: string) => {
+    setQuotes((current) => current.filter((q) => q.id !== quoteId));
+  };
+
+  const convertQuoteToInline = (quoteId: string) => {
+    const target = quotes.find((q) => q.id === quoteId);
+    if (!target) return;
+    const block = formatQuoteMarkdown(target);
+    if (!block) {
+      removeQuote(quoteId);
+      return;
+    }
+    const next = `${block}\n\n${draft}`;
+    const nextCaret = next.length;
+    setDraft(next);
+    setCaret(nextCaret);
+    removeQuote(quoteId);
+    requestAnimationFrame(() => {
+      const el = input.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(nextCaret, nextCaret);
+    });
+  };
+
   const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
     if (!client || !project) return;
     const { files, preventDefault } = extractClipboardFiles(
@@ -298,12 +388,14 @@ export const Composer = forwardRef<
   };
 
   const submit = async () => {
-    if ((!draft.trim() && attachments.length === 0) || busy || !apiOnline) return;
-    const sent = await onSend(draft.trim(), attachments);
+    const composed = composeQuotedMessage(quotes, draft);
+    if ((!composed && attachments.length === 0) || busy || !apiOnline) return;
+    const sent = await onSend(composed, attachments);
     if (sent) {
       setDraft("");
       setCaret(0);
       setAttachments([]);
+      setQuotes([]);
       setPastedTexts({});
       setMentionHidden(false);
     }
@@ -369,8 +461,58 @@ export const Composer = forwardRef<
             )}
           </div>
         )}
-        {attachments.length > 0 && (
+        {(quotes.length > 0 || attachments.length > 0) && (
           <div className="composer-chips">
+            {quotes.map((q) => {
+              const title = q.speaker
+                ? t("引用 · {0}", { "0": q.speaker })
+                : t("引用内容");
+              const snippet = quotePreviewSnippet(q.text);
+              return (
+                <div className="chip chip-quote" key={q.id} title={q.text}>
+                  <button
+                    type="button"
+                    className="chip-pasted-body"
+                    aria-label={t("预览引用内容 {0}", { "0": title })}
+                    onClick={() =>
+                      onPreview?.({
+                        name: title,
+                        text: q.text,
+                        source: t("会话引用片段"),
+                        kind: "text",
+                        tab: "artifacts",
+                        revision: Date.now(),
+                      })
+                    }
+                  >
+                    <span className="chip-pasted-head">
+                      <Quote size={12} />
+                      <strong>{title}</strong>
+                    </span>
+                    <span className="chip-pasted-snippet">{snippet}</span>
+                  </button>
+                  <div className="chip-pasted-actions">
+                    <button
+                      type="button"
+                      className="chip-action-inline"
+                      title={t("转为正文引用")}
+                      aria-label={t("转为正文引用")}
+                      onClick={() => convertQuoteToInline(q.id)}
+                    >
+                      <CornerDownLeft size={12} />
+                      <span>{t("正文")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={t("移除引用")}
+                      onClick={() => removeQuote(q.id)}
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
             {attachments.map((f) => {
               const labelName = f.filename.split("/").pop() || f.filename;
               const isImg = client && isImageAttachment(f);
@@ -601,7 +743,11 @@ export const Composer = forwardRef<
             className="send-button"
             aria-label={t("发送消息")}
             disabled={
-              (!draft.trim() && attachments.length === 0) || busy || !apiOnline
+              (!draft.trim() &&
+                attachments.length === 0 &&
+                quotes.length === 0) ||
+              busy ||
+              !apiOnline
             }
             onClick={() => void submit()}
           >
