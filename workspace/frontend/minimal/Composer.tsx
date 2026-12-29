@@ -43,6 +43,33 @@ export interface ComposerHandle {
   clear: () => void;
 }
 
+export const IME_COMPOSITION_END_GUARD_MS = 100;
+
+export function isImeComposingKey(
+  event: {
+    key: string;
+    isComposing?: boolean;
+    keyCode?: number;
+    which?: number;
+  },
+  composing: boolean,
+  lastCompositionEndAt: number,
+  now = Date.now(),
+): boolean {
+  if (composing || event.isComposing) return true;
+  if (event.key === "Process" || event.keyCode === 229 || event.which === 229) {
+    return true;
+  }
+  if (
+    event.key === "Enter" &&
+    lastCompositionEndAt > 0 &&
+    now - lastCompositionEndAt < IME_COMPOSITION_END_GUARD_MS
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export const Composer = forwardRef<
   ComposerHandle,
   {
@@ -88,6 +115,8 @@ export const Composer = forwardRef<
     Record<string, PastedTextStats>
   >({});
   const pastedSeq = useRef(0);
+  const composing = useRef(false);
+  const lastCompositionEndAt = useRef(0);
   const input = useRef<HTMLTextAreaElement>(null);
   const highlight = useRef<HTMLDivElement>(null);
   const upload = useRef<HTMLInputElement>(null);
@@ -99,6 +128,8 @@ export const Composer = forwardRef<
     setMentionHidden(false);
     setAttachments([]);
     setPastedTexts({});
+    composing.current = false;
+    lastCompositionEndAt.current = 0;
   }, [resetKey]);
 
   useImperativeHandle(
@@ -472,8 +503,25 @@ export const Composer = forwardRef<
               if (highlight.current)
                 highlight.current.scrollTop = e.currentTarget.scrollTop;
             }}
+            onCompositionStart={() => {
+              composing.current = true;
+            }}
+            onCompositionEnd={() => {
+              composing.current = false;
+              lastCompositionEndAt.current = Date.now();
+            }}
             onKeyDown={(e) => {
-              if (mentionOpen && !e.nativeEvent.isComposing) {
+              const imeComposing = isImeComposingKey(
+                {
+                  key: e.key,
+                  isComposing: e.nativeEvent.isComposing,
+                  keyCode: e.nativeEvent.keyCode,
+                  which: e.nativeEvent.which,
+                },
+                composing.current,
+                lastCompositionEndAt.current,
+              );
+              if (mentionOpen && !imeComposing) {
                 if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                   e.preventDefault();
                   setMentionIndex((i) =>
@@ -494,15 +542,11 @@ export const Composer = forwardRef<
                   return;
                 }
               }
-              if (
-                e.key === "Enter" &&
-                !e.shiftKey &&
-                !e.nativeEvent.isComposing
-              ) {
+              if (e.key === "Enter" && !e.shiftKey && !imeComposing) {
                 e.preventDefault();
                 void submit();
               }
-              if (e.key === "Escape") setMentionHidden(true);
+              if (e.key === "Escape" && !imeComposing) setMentionHidden(true);
             }}
           />
         </div>
