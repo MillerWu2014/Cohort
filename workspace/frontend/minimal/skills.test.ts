@@ -5,6 +5,7 @@ import {
   compatibleSkillAgent,
   skillExternalUrl,
   isGitHubUrl,
+  formatSkillVersion,
   customSkillToHubSkill,
 } from "./skills";
 import { BUILTIN_SKILLS } from "./skill-catalog";
@@ -140,5 +141,12 @@ describe("restored Skill Hub", () => {
       version: "1.2.0",
       mirrored: true,
     });
+  });
+  it("formats numeric versions with a v prefix while leaving channel tags unchanged", () => {
+    expect(formatSkillVersion("1.2.0")).toBe("v1.2.0");
+    expect(formatSkillVersion("v2.0")).toBe("v2.0");
+    expect(formatSkillVersion("upstream")).toBe("upstream");
+    expect(formatSkillVersion("")).toBe("");
+    expect(formatSkillVersion(undefined)).toBe("");
   });
 });
