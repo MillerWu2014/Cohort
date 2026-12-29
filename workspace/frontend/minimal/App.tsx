@@ -21,6 +21,12 @@ import { sessionArtifacts, type Artifact } from "./artifacts";
 import { FileMenuProvider, FileContextTarget, type FileTarget } from "./FileMenu";
 import { MessageAssignment } from "./MessageAssignment";
 import { BrandMark, AgentIcon } from "./Brand";
+import {
+  applyAppearance,
+  readAppearanceSettings,
+  saveAppearanceSettings,
+  type AppearanceSettings,
+} from "./themes";
 import { useI18n } from "./i18n";
 import { eventToMessage, type ONMEvent } from "../lib/types";
 import {
@@ -292,8 +298,8 @@ export default function App() {
   const [artifactsOpen, setArtifactsOpen] = useState(false);
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>("artifacts");
   const [sessionFiles, setSessionFiles] = useState<WorkspaceFile[]>([]);
-  const [theme, setTheme] = useState(() =>
-    readPreference("oa:minimal:theme", "system"),
+  const [appearance, setAppearance] = useState<AppearanceSettings>(() =>
+    readAppearanceSettings(),
   );
   const [displayName, setDisplayName] = useState(() =>
     readPreference("oa:minimal:display-name", ""),
@@ -328,16 +334,12 @@ export default function App() {
   };
   useEffect(() => {
     const media = matchMedia("(prefers-color-scheme: dark)");
-    const apply = () =>
-      document.documentElement.classList.toggle(
-        "dark",
-        theme === "dark" || (theme === "system" && media.matches),
-      );
+    const apply = () => applyAppearance(appearance, media.matches);
     apply();
     media.addEventListener("change", apply);
-    remember("oa:minimal:theme", theme);
+    saveAppearanceSettings(appearance);
     return () => media.removeEventListener("change", apply);
-  }, [theme]);
+  }, [appearance]);
   useEffect(() => {
     if (!nativeAvailable()) return;
     let dispose: (() => void) | undefined,
@@ -2898,8 +2900,8 @@ export default function App() {
           apiOnline={apiOnline}
           device={device}
           runtime={runtime}
-          theme={theme}
-          setTheme={setTheme}
+          appearance={appearance}
+          setAppearance={setAppearance}
           displayName={displayName}
           setDisplayName={(value) => {
             const next = value.slice(0, 32);
