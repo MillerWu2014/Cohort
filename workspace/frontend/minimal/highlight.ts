@@ -4,6 +4,10 @@ const highlighter = createHighlighterCore({
   themes: [
     import("shiki/themes/github-light.mjs"),
     import("shiki/themes/github-dark.mjs"),
+    import("shiki/themes/solarized-light.mjs"),
+    import("shiki/themes/catppuccin-latte.mjs"),
+    import("shiki/themes/tokyo-night.mjs"),
+    import("shiki/themes/nord.mjs"),
   ],
   langs: [],
   engine: createJavaScriptRegexEngine(),
@@ -43,6 +47,14 @@ export async function highlight(code: string, requested: string) {
     await h.loadLanguage((await loader()).default);
   return h.codeToHtml(code, {
     lang: loader ? lang : "text",
-    themes: { light: "github-light", dark: "github-dark" },
+    defaultColor: "light",
+    themes: {
+      light: "github-light",
+      dark: "github-dark",
+      "warm-paper": "solarized-light",
+      "catppuccin-latte": "catppuccin-latte",
+      "tokyo-night": "tokyo-night",
+      nord: "nord",
+    },
   });
 }

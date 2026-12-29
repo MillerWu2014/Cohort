@@ -1,7 +1,8 @@
 import { useI18n } from "./i18n";
 import { ConnectAgents } from "./ConnectAgents";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
+  Check,
   ChevronRight,
   Copy,
   FolderOpen,
@@ -9,7 +10,10 @@ import {
   Laptop,
   Link2,
   Loader2,
+  Monitor,
+  Moon,
   Plus,
+  Sun,
 } from "lucide-react";
 import {
   chooseDirectory,
@@ -26,6 +30,19 @@ import type { CloudAgentConfig, WorkspaceAgent } from "../lib/types";
 import type { Client, Run } from "./model";
 import { runtimeModeSummary, type RuntimeStatus } from "./runtime";
 import { IconButton, Toggle, Modal } from "./components";
+import {
+  ACCENT_PRESETS,
+  DARK_THEMES,
+  FONT_SIZE_PRESETS,
+  LIGHT_THEMES,
+  resolveAppearance,
+  systemPrefersDark,
+  type AppearanceMode,
+  type AppearanceSettings,
+  type DarkThemeId,
+  type LightThemeId,
+  type ThemePreset,
+} from "./themes";
 export function ProjectModal({
   convert,
   project,
@@ -502,8 +519,8 @@ export function SettingsModal({
   apiOnline,
   device,
   runtime,
-  theme,
-  setTheme,
+  appearance,
+  setAppearance,
   displayName,
   setDisplayName,
   busy,
@@ -518,8 +535,8 @@ export function SettingsModal({
   apiOnline: boolean;
   device: DeviceStatus | null;
   runtime?: RuntimeStatus | null;
-  theme: string;
-  setTheme: (s: string) => void;
+  appearance: AppearanceSettings;
+  setAppearance: (next: AppearanceSettings) => void;
   displayName: string;
   setDisplayName: (value: string) => void;
   busy: boolean;
@@ -532,7 +549,82 @@ export function SettingsModal({
   const { t, language, setLanguage } = useI18n();
   const [invite, setInvite] = useState(""),
     [autostart, setAutostart] = useState(false),
-    [tray, setTray] = useState(false);
+    [tray, setTray] = useState(false),
+    [prefersDark, setPrefersDark] = useState(() => systemPrefersDark());
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function")
+      return;
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = () => setPrefersDark(media.matches);
+    onChange();
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, []);
+  const resolvedAppearance = resolveAppearance(appearance, prefersDark);
+  const renderThemeCards = (
+    presets: readonly ThemePreset[],
+    selectedId: string,
+    onSelect: (id: ThemePreset["id"]) => void,
+  ) => (
+    <div className="theme-swatch-grid">
+      {presets.map((preset) => {
+        const active = preset.id === selectedId;
+        const { paper, rail, surface, line, ink, accent } = preset.preview;
+        return (
+          <button
+            key={preset.id}
+            type="button"
+            className={active ? "theme-swatch-card active" : "theme-swatch-card"}
+            aria-pressed={active}
+            onClick={() => onSelect(preset.id)}
+          >
+            <span
+              className="theme-mini-ui"
+              style={{ background: paper, borderColor: line }}
+              aria-hidden="true"
+            >
+              <span
+                className="theme-mini-rail"
+                style={{ background: rail, borderColor: line }}
+              >
+                <span className="theme-mini-bar" style={{ background: ink }} />
+                <span
+                  className="theme-mini-bar short"
+                  style={{ background: ink }}
+                />
+                <span
+                  className="theme-mini-bar"
+                  style={{ background: surface, opacity: 1 }}
+                />
+              </span>
+              <span className="theme-mini-canvas">
+                <span className="theme-mini-bar" style={{ background: ink }} />
+                <span
+                  className="theme-mini-bar short"
+                  style={{ background: ink }}
+                />
+                <span
+                  className="theme-mini-pill"
+                  style={{ background: accent }}
+                />
+              </span>
+            </span>
+            <span className="theme-swatch-meta">
+              <span className="theme-swatch-text">
+                <strong>{t(preset.label)}</strong>
+                <small>{t(preset.description)}</small>
+              </span>
+              {active && (
+                <span className="theme-swatch-check" aria-hidden="true">
+                  <Check size={10} />
+                </span>
+              )}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
   useEffect(() => {
     if (nativeAvailable())
       void run(async () => {
@@ -665,20 +757,183 @@ export function SettingsModal({
               <option value="zh-CN">简体中文</option>
             </select>
           </div>
-          <div className="setting-row">
-            <div>
-              <strong>{t("界面主题")}</strong>
-              <small>{t("自动同步至所有项目视图")}</small>
+          <div className="appearance-panel">
+            <div className="appearance-row">
+              <div className="appearance-row-label">
+                <strong>{t("界面主题")}</strong>
+                <small>{t("自动同步至所有项目视图")}</small>
+              </div>
+              <div
+                className="appearance-segmented"
+                role="group"
+                aria-label={t("界面主题")}
+              >
+                {(
+                  [
+                    { id: "light", label: "浅色", icon: <Sun size={12} /> },
+                    { id: "dark", label: "深色", icon: <Moon size={12} /> },
+                    {
+                      id: "system",
+                      label: "跟随系统",
+                      icon: <Monitor size={12} />,
+                    },
+                  ] as { id: AppearanceMode; label: string; icon: ReactNode }[]
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={appearance.mode === item.id ? "active" : ""}
+                    aria-pressed={appearance.mode === item.id}
+                    onClick={() =>
+                      setAppearance({ ...appearance, mode: item.id })
+                    }
+                  >
+                    {item.icon}
+                    <span>{t(item.label)}</span>
+                  </button>
+                ))}
+              </div>
             </div>
-            <select
-              aria-label={t("界面主题")}
-              value={theme}
-              onChange={(e) => setTheme(e.target.value)}
-            >
-              <option value="light">{t("浅色")}</option>
-              <option value="dark">{t("深色")}</option>
-              <option value="system">{t("跟随系统")}</option>
-            </select>
+
+            {appearance.mode === "light" && (
+              <div className="appearance-group">
+                <div className="appearance-group-head">
+                  <strong>{t("浅色主题风格")}</strong>
+                  <span>{t("点击色卡实时切换")}</span>
+                </div>
+                {renderThemeCards(LIGHT_THEMES, appearance.lightPreset, (id) =>
+                  setAppearance({
+                    ...appearance,
+                    lightPreset: id as LightThemeId,
+                  }),
+                )}
+              </div>
+            )}
+
+            {appearance.mode === "dark" && (
+              <div className="appearance-group">
+                <div className="appearance-group-head">
+                  <strong>{t("深色主题风格")}</strong>
+                  <span>{t("点击色卡实时切换")}</span>
+                </div>
+                {renderThemeCards(DARK_THEMES, appearance.darkPreset, (id) =>
+                  setAppearance({
+                    ...appearance,
+                    darkPreset: id as DarkThemeId,
+                  }),
+                )}
+              </div>
+            )}
+
+            {appearance.mode === "system" && (
+              <>
+                <div className="appearance-group">
+                  <div className="appearance-group-head">
+                    <strong>{t("日间主题（浅色）")}</strong>
+                    {resolvedAppearance.tone === "light" && (
+                      <span className="appearance-live-badge">
+                        {t("生效中")}
+                      </span>
+                    )}
+                  </div>
+                  {renderThemeCards(
+                    LIGHT_THEMES,
+                    appearance.lightPreset,
+                    (id) =>
+                      setAppearance({
+                        ...appearance,
+                        lightPreset: id as LightThemeId,
+                      }),
+                  )}
+                </div>
+                <div className="appearance-group">
+                  <div className="appearance-group-head">
+                    <strong>{t("夜间主题（深色）")}</strong>
+                    {resolvedAppearance.tone === "dark" && (
+                      <span className="appearance-live-badge">
+                        {t("生效中")}
+                      </span>
+                    )}
+                  </div>
+                  {renderThemeCards(DARK_THEMES, appearance.darkPreset, (id) =>
+                    setAppearance({
+                      ...appearance,
+                      darkPreset: id as DarkThemeId,
+                    }),
+                  )}
+                </div>
+              </>
+            )}
+
+            <div className="appearance-row">
+              <div className="appearance-row-label">
+                <strong>{t("强调色")}</strong>
+                <small>{t("调整按钮与 @ 点名高亮色")}</small>
+              </div>
+              <div
+                className="accent-swatch-row"
+                role="group"
+                aria-label={t("强调色")}
+              >
+                {ACCENT_PRESETS.map((item) => {
+                  const active = appearance.accent === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={
+                        item.swatch
+                          ? active
+                            ? "accent-swatch active"
+                            : "accent-swatch"
+                          : active
+                            ? "accent-swatch accent-swatch-auto active"
+                            : "accent-swatch accent-swatch-auto"
+                      }
+                      style={
+                        item.swatch ? { background: item.swatch } : undefined
+                      }
+                      title={t(item.label)}
+                      aria-label={t(item.label)}
+                      aria-pressed={active}
+                      onClick={() =>
+                        setAppearance({ ...appearance, accent: item.id })
+                      }
+                    >
+                      {active && <Check size={11} />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="appearance-row">
+              <div className="appearance-row-label">
+                <strong>{t("正文字号")}</strong>
+                <small>{t("调整消息阅读与输入框字号")}</small>
+              </div>
+              <div
+                className="appearance-segmented"
+                role="group"
+                aria-label={t("正文字号")}
+              >
+                {FONT_SIZE_PRESETS.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={appearance.fontSize === item.id ? "active" : ""}
+                    aria-pressed={appearance.fontSize === item.id}
+                    onClick={() =>
+                      setAppearance({ ...appearance, fontSize: item.id })
+                    }
+                  >
+                    <span>
+                      {t(item.label)} {item.px}px
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
           <div className="setting-row">
             <strong>{t("开机时启动 AgentTeams")}</strong>
