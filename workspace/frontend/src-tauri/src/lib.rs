@@ -2,14 +2,15 @@ mod file_actions;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
+    collections::HashSet,
     fs,
     io::Write,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::Mutex,
+    sync::{Mutex, OnceLock},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 
 #[derive(Default)]
 struct Services {
@@ -57,28 +58,223 @@ fn source(app: &tauri::AppHandle, name: &str) -> Result<PathBuf, String> {
         Err(format!("Missing bundled runtime: {name}"))
     }
 }
-fn binary(name: &str, override_key: &str) -> PathBuf {
-    if let Some(path) = std::env::var_os(override_key) {
-        return path.into();
+const PYTHON_IMPORT_CHECK: &str =
+    "import uvicorn, fastapi, websockets, sqlalchemy, alembic, multipart, httpx, openai, dotenv";
+
+fn hide_window(command: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        command.creation_flags(CREATE_NO_WINDOW);
     }
-    for dir in [
-        teams_root().join("nodejs/bin"),
-        teams_root().join("nodejs"),
-        home().join("miniconda3/bin"),
-        home().join("anaconda3/bin"),
-        PathBuf::from("/opt/homebrew/bin"),
-        PathBuf::from("/usr/local/bin"),
-    ] {
-        let path = dir.join(name);
-        if path.exists() {
-            return path;
+    #[cfg(not(windows))]
+    {
+        let _ = command;
+    }
+}
+fn bundled_runtime_root(app: &tauri::AppHandle) -> Option<PathBuf> {
+    if cfg!(debug_assertions) {
+        let local = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("bundled-runtime");
+        if local.exists() {
+            return Some(local);
         }
-        if cfg!(windows) {
-            let executable = dir.join(format!("{name}.exe"));
-            if executable.exists() {
-                return executable;
+    }
+    let dir = app.path().resource_dir().ok()?.join("runtime");
+    dir.exists().then_some(dir)
+}
+fn bundled_python(app: &tauri::AppHandle) -> Option<PathBuf> {
+    let root = bundled_runtime_root(app)?;
+    let candidates = if cfg!(windows) {
+        vec![root.join("python/python.exe")]
+    } else {
+        vec![
+            root.join("python/bin/python3"),
+            root.join("python/bin/python"),
+        ]
+    };
+    candidates.into_iter().find(|p| p.is_file())
+}
+fn bundled_node(app: &tauri::AppHandle) -> Option<PathBuf> {
+    let root = bundled_runtime_root(app)?;
+    let candidates = if cfg!(windows) {
+        vec![root.join("node/node.exe"), root.join("node/bin/node.exe")]
+    } else {
+        vec![root.join("node/bin/node"), root.join("node/node")]
+    };
+    candidates.into_iter().find(|p| p.is_file())
+}
+fn login_shell_path_dirs() -> &'static Vec<PathBuf> {
+    static DIRS: OnceLock<Vec<PathBuf>> = OnceLock::new();
+    DIRS.get_or_init(|| {
+        #[cfg(unix)]
+        {
+            let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
+            let mut cmd = Command::new(shell);
+            cmd.args(["-lc", "printf %s \"$PATH\""])
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null());
+            if let Ok(output) = cmd.output() {
+                if output.status.success() {
+                    let raw = String::from_utf8_lossy(&output.stdout);
+                    return std::env::split_paths(raw.trim())
+                        .filter(|p| !p.as_os_str().is_empty())
+                        .collect();
+                }
             }
         }
+        Vec::new()
+    })
+}
+fn version_dirs_desc(parent: &Path, sub: &str) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Ok(entries) = fs::read_dir(parent) {
+        for entry in entries.flatten() {
+            let candidate = if sub.is_empty() {
+                entry.path()
+            } else {
+                entry.path().join(sub)
+            };
+            if candidate.is_dir() {
+                dirs.push(candidate);
+            }
+        }
+    }
+    dirs.sort_by(|a, b| b.cmp(a));
+    dirs
+}
+fn candidate_dirs() -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    let mut push = |dir: PathBuf| {
+        if !dir.as_os_str().is_empty() && seen.insert(dir.clone()) {
+            out.push(dir);
+        }
+    };
+    let home = home();
+    push(teams_root().join("nodejs/bin"));
+    push(teams_root().join("nodejs"));
+    if cfg!(windows) {
+        if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+            for ver in ["Python313", "Python312", "Python314"] {
+                push(local.join("Programs/Python").join(ver));
+            }
+        }
+        for ver in ["Python313", "Python312", "Python314"] {
+            push(PathBuf::from("C:/Program Files").join(ver));
+        }
+        push(PathBuf::from("C:/Program Files/nodejs"));
+        if let Some(appdata) = std::env::var_os("APPDATA").map(PathBuf::from) {
+            for dir in version_dirs_desc(&appdata.join("nvm"), "") {
+                push(dir);
+            }
+        }
+        push(home.join("miniconda3"));
+        push(home.join("anaconda3"));
+        push(home.join(".volta/bin"));
+        push(home.join(".local/bin"));
+    } else {
+        for dir in [
+            PathBuf::from("/opt/homebrew/opt/python@3.13/bin"),
+            PathBuf::from("/opt/homebrew/opt/python@3.12/bin"),
+            PathBuf::from("/usr/local/opt/python@3.13/bin"),
+            PathBuf::from("/usr/local/opt/python@3.12/bin"),
+            PathBuf::from("/Library/Frameworks/Python.framework/Versions/3.13/bin"),
+            PathBuf::from("/Library/Frameworks/Python.framework/Versions/3.12/bin"),
+            PathBuf::from("/Library/Frameworks/Python.framework/Versions/3.14/bin"),
+            PathBuf::from("/opt/homebrew/opt/node@22/bin"),
+            PathBuf::from("/usr/local/opt/node@22/bin"),
+            PathBuf::from("/opt/homebrew/bin"),
+            PathBuf::from("/usr/local/bin"),
+            home.join("miniconda3/bin"),
+            home.join("anaconda3/bin"),
+            home.join("miniforge3/bin"),
+            home.join("mambaforge/bin"),
+            PathBuf::from("/opt/miniconda3/bin"),
+            PathBuf::from("/opt/anaconda3/bin"),
+            home.join(".pyenv/shims"),
+            home.join(".volta/bin"),
+            home.join(".asdf/shims"),
+            home.join(".local/share/mise/shims"),
+            home.join(".local/bin"),
+        ] {
+            push(dir);
+        }
+        for dir in version_dirs_desc(&home.join(".nvm/versions/node"), "bin") {
+            push(dir);
+        }
+        for dir in version_dirs_desc(&home.join(".fnm/node-versions"), "installation/bin") {
+            push(dir);
+        }
+    }
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            push(dir);
+        }
+    }
+    for dir in login_shell_path_dirs() {
+        push(dir.clone());
+    }
+    out
+}
+fn is_windows_store_stub(path: &Path) -> bool {
+    cfg!(windows)
+        && path
+            .to_string_lossy()
+            .to_ascii_lowercase()
+            .contains("microsoft\\windowsapps")
+}
+fn is_macos_system_python_stub(path: &Path) -> bool {
+    cfg!(target_os = "macos")
+        && macos_clt_missing()
+        && (path == Path::new("/usr/bin/python3") || !path.is_absolute())
+}
+fn executable_in_dir(dir: &Path, name: &str) -> Option<PathBuf> {
+    if cfg!(windows) {
+        let exe = dir.join(format!("{name}.exe"));
+        if exe.is_file() && !is_windows_store_stub(&exe) {
+            return Some(exe);
+        }
+    }
+    let path = dir.join(name);
+    if path.is_file() && !is_windows_store_stub(&path) {
+        Some(path)
+    } else {
+        None
+    }
+}
+fn candidate_binaries(names: &[&str], override_key: &str) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    let mut push = |p: PathBuf| {
+        if seen.insert(p.clone()) {
+            out.push(p);
+        }
+    };
+    if let Some(path) = std::env::var_os(override_key) {
+        let path = PathBuf::from(path);
+        if !path.as_os_str().is_empty() {
+            push(path);
+        }
+    }
+    for dir in candidate_dirs() {
+        for name in names {
+            if let Some(path) = executable_in_dir(&dir, name) {
+                push(path);
+            }
+        }
+    }
+    out
+}
+fn binary(name: &str, override_key: &str) -> PathBuf {
+    let names: &[&str] = if cfg!(windows) && name == "python3" {
+        &["python", "python3"]
+    } else {
+        &[name]
+    };
+    if let Some(found) = candidate_binaries(names, override_key).into_iter().next() {
+        return found;
     }
     // Bootstrap migration with the old portable Node only before migration completes.
     if name == "node" && !teams_root().join(".teams-migration-v1.json").exists() {
@@ -104,7 +300,12 @@ fn version_parts(text: &str) -> Option<(u32, u32)> {
     Some((major, minor))
 }
 fn tool_version(path: &Path) -> Option<(u32, u32)> {
-    let output = Command::new(path)
+    if is_macos_system_python_stub(path) || is_windows_store_stub(path) {
+        return None;
+    }
+    let mut cmd = Command::new(path);
+    hide_window(&mut cmd);
+    let output = cmd
         .arg("--version")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -121,42 +322,23 @@ fn tool_version(path: &Path) -> Option<(u32, u32)> {
     );
     version_parts(&text)
 }
-fn command_works(path: &Path) -> bool {
-    Command::new(path)
-        .arg("--version")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map(|status| status.success())
-        .unwrap_or(false)
-}
 fn macos_clt_missing() -> bool {
     if !cfg!(target_os = "macos") {
         return false;
     }
-    // `--version` still works when the tools are absent. `-p` does not,
-    // and calling the python3 stub then opens an install dialog.
-    !Command::new("/usr/bin/xcode-select")
-        .arg("-p")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map(|status| status.success())
-        .unwrap_or(false)
-}
-fn runtime_binary(name: &str, override_key: &str) -> Option<PathBuf> {
-    let path = binary(name, override_key);
-    // macOS ships a python3 stub that opens the Command Line Tools dialog.
-    if name == "python3" && macos_clt_missing() && !path.is_absolute() {
-        return None;
-    }
-    if path.is_file() || (!path.is_absolute() && command_works(&path)) {
-        Some(path)
-    } else {
-        None
-    }
+    static MISSING: OnceLock<bool> = OnceLock::new();
+    *MISSING.get_or_init(|| {
+        // `--version` still works when the tools are absent. `-p` does not,
+        // and calling the python3 stub then opens an install dialog.
+        !Command::new("/usr/bin/xcode-select")
+            .arg("-p")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|status| status.success())
+            .unwrap_or(false)
+    })
 }
 fn managed_python() -> PathBuf {
     let root = teams_root().join("runtime/venv");
@@ -166,14 +348,31 @@ fn managed_python() -> PathBuf {
         root.join("bin/python3")
     }
 }
+fn python_version_supported(major: u32, minor: u32) -> bool {
+    major == 3 && (12..=14).contains(&minor)
+}
+fn python_version_min(major: u32, minor: u32) -> bool {
+    major > 3 || (major == 3 && minor >= 12)
+}
 fn python_version_ok(path: &Path) -> bool {
     tool_version(path)
-        .map(|(major, minor)| major > 3 || (major == 3 && minor >= 12))
+        .map(|(major, minor)| python_version_min(major, minor))
+        .unwrap_or(false)
+}
+fn node_version_ok(path: &Path) -> bool {
+    tool_version(path)
+        .map(|(major, _)| major >= 18)
         .unwrap_or(false)
 }
 fn python_imports(path: &Path) -> bool {
-    Command::new(path)
-        .args(["-c", "import uvicorn, fastapi, sqlalchemy"])
+    if is_macos_system_python_stub(path) || is_windows_store_stub(path) {
+        return false;
+    }
+    let mut cmd = Command::new(path);
+    hide_window(&mut cmd);
+    cmd.args(["-c", PYTHON_IMPORT_CHECK])
+        .env("PYTHONNOUSERSITE", "1")
+        .env("PYTHONDONTWRITEBYTECODE", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -181,18 +380,87 @@ fn python_imports(path: &Path) -> bool {
         .map(|status| status.success())
         .unwrap_or(false)
 }
-fn system_python() -> Option<PathBuf> {
-    runtime_binary("python3", "OPENAGENTS_PYTHON").filter(|path| python_version_ok(path))
+fn resolve_node(app: &tauri::AppHandle) -> Option<PathBuf> {
+    if let Some(override_path) = std::env::var_os("OPENAGENTS_NODE").map(PathBuf::from) {
+        if override_path.is_file() && node_version_ok(&override_path) {
+            return Some(override_path);
+        }
+    }
+    if let Some(bundled) = bundled_node(app) {
+        if node_version_ok(&bundled) {
+            return Some(bundled);
+        }
+    }
+    for path in candidate_binaries(&["node"], "OPENAGENTS_NODE") {
+        if node_version_ok(&path) {
+            return Some(path);
+        }
+    }
+    if !teams_root().join(".teams-migration-v1.json").exists() {
+        for dir in [
+            home().join(".openagents/nodejs/bin"),
+            home().join(".openagents/nodejs"),
+        ] {
+            let path = dir.join(if cfg!(windows) { "node.exe" } else { "node" });
+            if path.is_file() && node_version_ok(&path) {
+                return Some(path);
+            }
+        }
+    }
+    None
 }
-fn launch_python() -> PathBuf {
+fn launch_node(app: &tauri::AppHandle) -> PathBuf {
+    resolve_node(app).unwrap_or_else(|| binary("node", "OPENAGENTS_NODE"))
+}
+fn system_python_candidates() -> Vec<(PathBuf, (u32, u32))> {
+    let names: &[&str] = if cfg!(windows) {
+        &["python3.13", "python3.12", "python", "python3"]
+    } else {
+        &["python3.13", "python3.12", "python3", "python"]
+    };
+    let mut found = Vec::new();
+    for path in candidate_binaries(names, "OPENAGENTS_PYTHON") {
+        if let Some(ver) = tool_version(&path) {
+            if python_version_min(ver.0, ver.1) {
+                found.push((path, ver));
+            }
+        }
+    }
+    found
+}
+fn system_python() -> Option<PathBuf> {
+    let candidates = system_python_candidates();
+    // Prefer 3.12–3.14 (prebuilt binary wheels widely available) over 3.15+.
+    if let Some((path, _)) = candidates
+        .iter()
+        .find(|(_, (maj, min))| python_version_supported(*maj, *min))
+    {
+        return Some(path.clone());
+    }
+    candidates.into_iter().next().map(|(path, _)| path)
+}
+fn launch_python(app: &tauri::AppHandle) -> PathBuf {
+    if let Some(override_path) = std::env::var_os("OPENAGENTS_PYTHON").map(PathBuf::from) {
+        if override_path.is_file() {
+            return override_path;
+        }
+    }
+    if let Some(bundled) = bundled_python(app) {
+        if python_imports(&bundled) {
+            return bundled;
+        }
+    }
     let managed = managed_python();
     if managed.is_file() && python_imports(&managed) {
         return managed;
     }
-    if let Some(path) = system_python() {
+    for (path, _) in system_python_candidates() {
         if python_imports(&path) {
             return path;
         }
+    }
+    if let Some(bundled) = bundled_python(app) {
+        return bundled;
     }
     if managed.is_file() && python_version_ok(&managed) {
         return managed;
@@ -228,70 +496,243 @@ struct RuntimeReport {
     node: bool,
     python: bool,
     python_ready: bool,
+    bundled_node: bool,
+    bundled_python: bool,
+    node_path: Option<String>,
+    python_path: Option<String>,
 }
-fn runtime_report() -> RuntimeReport {
-    let node = runtime_binary("node", "OPENAGENTS_NODE")
-        .and_then(|path| tool_version(&path))
-        .map(|(major, _)| major >= 18)
-        .unwrap_or(false);
+fn runtime_report(app: &tauri::AppHandle) -> RuntimeReport {
+    let resolved_node = resolve_node(app);
+    let is_bundled_node = bundled_node(app)
+        .as_ref()
+        .is_some_and(|b| resolved_node.as_ref() == Some(b));
+
+    let bundled_py = bundled_python(app);
+    let bundled_py_ready = bundled_py.as_ref().is_some_and(|p| python_imports(p));
     let managed = managed_python();
-    let system = system_python();
-    let python_ready = (managed.is_file() && python_imports(&managed))
-        || system.as_ref().is_some_and(|path| python_imports(path));
-    let python = system.is_some() || (managed.is_file() && python_version_ok(&managed));
+    let managed_ready = managed.is_file() && python_imports(&managed);
+    let system_ready = if bundled_py_ready || managed_ready {
+        None
+    } else {
+        system_python_candidates()
+            .into_iter()
+            .map(|(p, _)| p)
+            .find(|p| python_imports(p))
+    };
+    let python_ready = bundled_py_ready || managed_ready || system_ready.is_some();
+    let resolved_python = if bundled_py_ready {
+        bundled_py.clone()
+    } else if managed_ready {
+        Some(managed.clone())
+    } else if system_ready.is_some() {
+        system_ready
+    } else {
+        bundled_py
+            .clone()
+            .or_else(|| managed.is_file().then_some(managed.clone()))
+            .or_else(system_python)
+    };
+    let python = resolved_python
+        .as_ref()
+        .is_some_and(|p| python_version_ok(p));
     RuntimeReport {
-        node,
+        node: resolved_node.is_some(),
         python,
         python_ready,
+        bundled_node: is_bundled_node,
+        bundled_python: bundled_py_ready,
+        node_path: resolved_node.map(|p| p.to_string_lossy().into_owned()),
+        python_path: resolved_python.map(|p| p.to_string_lossy().into_owned()),
     }
 }
 #[tauri::command]
-fn runtime_status() -> RuntimeReport {
-    runtime_report()
+fn runtime_status(app: tauri::AppHandle) -> RuntimeReport {
+    runtime_report(&app)
 }
 #[tauri::command]
 fn open_runtime_install(target: String) -> Result<(), String> {
     let url = match target.as_str() {
         "node" => "https://nodejs.org/en/download",
-        "python" => "https://www.python.org/downloads/",
+        "python" => "https://www.python.org/downloads/release/python-3139/",
         _ => return Err("未知的运行环境".into()),
     };
     open_https(url)
 }
-fn prepare_python_inner(app: &tauri::AppHandle) -> Result<(), String> {
-    let base = runtime_binary("python3", "OPENAGENTS_PYTHON")
-        .filter(|path| python_version_ok(path))
-        .ok_or("未找到 Python 3.12 或更新版本")?;
-    let requirements = source(app, "backend")?.join("requirements.txt");
-    if !requirements.is_file() {
-        return Err("找不到后端依赖清单".into());
+fn emit_runtime_progress(app: &tauri::AppHandle, stage: &str, message: &str, detail: &str) {
+    let _ = app.emit(
+        "runtime-setup-progress",
+        json!({
+            "stage": stage,
+            "message": message,
+            "detail": detail,
+        }),
+    );
+}
+fn desktop_requirements(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let backend = source(app, "backend")?;
+    let desktop = backend.join("requirements-desktop.txt");
+    if desktop.is_file() {
+        return Ok(desktop);
     }
+    let full = backend.join("requirements.txt");
+    if full.is_file() {
+        return Ok(full);
+    }
+    Err("找不到后端依赖清单".into())
+}
+fn find_uv_binary() -> Option<PathBuf> {
+    candidate_binaries(&["uv"], "OPENAGENTS_UV")
+        .into_iter()
+        .find(|p| p.is_file())
+}
+fn prefer_cn_mirrors(app: &tauri::AppHandle) -> bool {
+    if let Ok(prefs) = app.state::<Runtime>().preferences.lock() {
+        if prefs.language == "en" {
+            return false;
+        }
+        if prefs.language == "zh-CN" {
+            return true;
+        }
+    }
+    let lang = std::env::var("LC_ALL")
+        .or_else(|_| std::env::var("LANG"))
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    lang.starts_with("zh_cn") || lang.starts_with("zh-cn") || lang.is_empty()
+}
+fn run_pip_attempt(
+    uv: Option<&Path>,
+    managed: &Path,
+    requirements: &Path,
+    index_url: Option<(&str, &str)>,
+    clear_proxy: bool,
+) -> Result<std::process::Output, String> {
+    let mut cmd = if let Some(uv_bin) = uv {
+        let mut c = Command::new(uv_bin);
+        c.args(["pip", "install", "--python"])
+            .arg(managed)
+            .args(["--prefer-binary", "-r"])
+            .arg(requirements);
+        if let Some((url, _)) = index_url {
+            c.args(["--index-url", url]);
+        }
+        c
+    } else {
+        let mut c = Command::new(managed);
+        c.args([
+            "-m",
+            "pip",
+            "install",
+            "--disable-pip-version-check",
+            "--prefer-binary",
+            "-r",
+        ])
+        .arg(requirements);
+        if let Some((url, host)) = index_url {
+            c.args(["-i", url, "--trusted-host", host]);
+        }
+        c
+    };
+    hide_window(&mut cmd);
+    cmd.env("PYTHONNOUSERSITE", "1")
+        .env("PYTHONDONTWRITEBYTECODE", "1");
+    if clear_proxy {
+        for key in [
+            "http_proxy",
+            "https_proxy",
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "all_proxy",
+            "ALL_PROXY",
+        ] {
+            cmd.env_remove(key);
+        }
+    }
+    cmd.output().map_err(|e| format!("无法安装后端依赖：{e}"))
+}
+fn prepare_python_inner(app: &tauri::AppHandle) -> Result<(), String> {
+    if let Some(bundled) = bundled_python(app) {
+        if python_imports(&bundled) {
+            emit_runtime_progress(app, "done", "已就绪内置 Python 运行环境", "");
+            return Ok(());
+        }
+    }
+    emit_runtime_progress(app, "detect", "正在检测 Python 运行环境…", "");
+    let base = system_python().ok_or("未找到 Python 3.12 或 3.13 运行环境")?;
+    let requirements = desktop_requirements(app)?;
     let venv = teams_root().join("runtime/venv");
     let managed = managed_python();
     if !managed.is_file() {
-        let status = Command::new(&base)
+        emit_runtime_progress(app, "venv", "正在创建隔离的 Python 环境…", "");
+        let mut cmd = Command::new(&base);
+        hide_window(&mut cmd);
+        let status = cmd
             .args(["-m", "venv"])
             .arg(&venv)
             .status()
             .map_err(|e| format!("无法创建 Python 环境：{e}"))?;
         if !status.success() || !managed.is_file() {
-            return Err("无法创建 Python 环境。请安装官方 Python 3.12 或更新版本后重试。".into());
+            return Err("无法创建 Python 环境。请安装官方 Python 3.13 后重试。".into());
         }
     }
-    let output = Command::new(&managed)
-        .args(["-m", "pip", "install", "--disable-pip-version-check", "-r"])
-        .arg(&requirements)
-        .env("PYTHONNOUSERSITE", "1")
-        .output()
-        .map_err(|e| format!("无法安装后端依赖：{e}"))?;
-    if !python_imports(&managed) {
+    let uv = find_uv_binary();
+    let cn = prefer_cn_mirrors(app);
+    let attempts: Vec<(&str, Option<(&str, &str)>, bool)> = if cn {
+        vec![
+            (
+                "阿里云镜像（直连）",
+                Some(("https://mirrors.aliyun.com/pypi/simple/", "mirrors.aliyun.com")),
+                true,
+            ),
+            (
+                "清华镜像（直连）",
+                Some((
+                    "https://pypi.tuna.tsinghua.edu.cn/simple",
+                    "pypi.tuna.tsinghua.edu.cn",
+                )),
+                true,
+            ),
+            ("PyPI 官方源", None, false),
+        ]
+    } else {
+        vec![
+            ("PyPI", None, false),
+            (
+                "Aliyun mirror",
+                Some(("https://mirrors.aliyun.com/pypi/simple/", "mirrors.aliyun.com")),
+                true,
+            ),
+        ]
+    };
+    let mut last_error = String::new();
+    for (label, index, clear_proxy) in attempts {
+        emit_runtime_progress(
+            app,
+            "install",
+            &format!("正在通过 {label} 安装后端依赖…"),
+            "",
+        );
+        let output = run_pip_attempt(uv.as_deref(), &managed, &requirements, index, clear_proxy)?;
+        if output.status.success() && python_imports(&managed) {
+            emit_runtime_progress(app, "done", "后端依赖安装完成", "");
+            return Ok(());
+        }
         let detail = output_tail(&output.stderr);
-        if detail.is_empty() {
-            return Err("安装后端依赖失败".into());
+        if !detail.is_empty() {
+            last_error = detail;
+            emit_runtime_progress(
+                app,
+                "retry",
+                &format!("{label} 安装未成功，准备尝试备用源…"),
+                &last_error,
+            );
         }
-        return Err(format!("安装后端依赖失败。{detail}"));
     }
-    Ok(())
+    if last_error.is_empty() {
+        Err("安装后端依赖失败，请检查网络连接后重试".into())
+    } else {
+        Err(format!("安装后端依赖失败。{last_error}"))
+    }
 }
 #[tauri::command]
 async fn prepare_python(app: tauri::AppHandle) -> Result<(), String> {
@@ -385,10 +826,14 @@ fn db_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
         if source.exists() {
             // SQLite's backup API includes committed WAL data; never copy a live database file alone.
             let script = SQLITE_MIGRATION;
-            let status = Command::new(binary("python3", "OPENAGENTS_PYTHON"))
+            let mut cmd = Command::new(launch_python(app));
+            hide_window(&mut cmd);
+            let status = cmd
                 .args(["-c", script])
                 .arg(&source)
                 .arg(&destination)
+                .env("PYTHONNOUSERSITE", "1")
+                .env("PYTHONDONTWRITEBYTECODE", "1")
                 .status()
                 .map_err(|e| e.to_string())?;
             if !status.success() {
@@ -412,9 +857,11 @@ fn preferences_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 fn prepare_storage(app: &tauri::AppHandle) -> Result<(), String> {
     // Node is only required to move an older Connector config. A new install
     // can bring the API up with Python alone and install Node afterwards.
-    if let Some(node) = runtime_binary("node", "OPENAGENTS_NODE") {
+    if let Some(node) = resolve_node(app) {
         let migration = source(app, "agent-connector")?.join("src/storage-home.cjs");
-        let status = Command::new(node)
+        let mut cmd = Command::new(node);
+        hide_window(&mut cmd);
+        let status = cmd
             .arg(migration)
             .status()
             .map_err(|e| e.to_string())?;
@@ -451,7 +898,8 @@ fn start_api_inner(app: &tauri::AppHandle, runtime: &Runtime) -> Result<(), Stri
     }
     let backend = source(app, "backend")?;
     let database = db_path(app)?;
-    let mut command = Command::new(launch_python());
+    let mut command = Command::new(launch_python(app));
+    hide_window(&mut command);
     command
         .args([
             "-m",
@@ -463,6 +911,9 @@ fn start_api_inner(app: &tauri::AppHandle, runtime: &Runtime) -> Result<(), Stri
             "18765",
         ])
         .current_dir(&backend)
+        .env("PYTHONNOUSERSITE", "1")
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .env("PYTHONUTF8", "1")
         .env("DATABASE_URL", format!("sqlite:///{}", database.display()))
         .env("FILE_STORAGE_BACKEND", "local")
         .env(
@@ -514,7 +965,8 @@ async fn start_api(app: tauri::AppHandle, state: State<'_, Runtime>) -> Result<(
 }
 fn bridge(app: &tauri::AppHandle, action: &str, payload: Value) -> Result<Value, String> {
     let script = source(app, "agent-connector")?.join("src/desktop-bridge.cjs");
-    let mut command = Command::new(binary("node", "OPENAGENTS_NODE"));
+    let mut command = Command::new(launch_node(app));
+    hide_window(&mut command);
     command
         .arg(script)
         .stdin(Stdio::piped())
@@ -594,7 +1046,8 @@ fn start_connector(app: &tauri::AppHandle, runtime: &Runtime) -> Result<(), Stri
             pid
         } else {
             let script = source(app, "agent-connector")?.join("src/desktop-bridge.cjs");
-            let mut command = Command::new(binary("node", "OPENAGENTS_NODE"));
+            let mut command = Command::new(launch_node(app));
+            hide_window(&mut command);
             command
                 .args([script.to_string_lossy().as_ref(), "daemon"])
                 .env("OPENAGENTS_ENDPOINT", "http://127.0.0.1:18765")
@@ -1192,6 +1645,11 @@ d=sqlite3.connect(dst); assert d.execute('select body from messages').fetchone()
         assert_eq!(version_parts("Python 3.13.1"), Some((3, 13)));
         assert_eq!(version_parts("v22.12.0"), Some((22, 12)));
         assert_eq!(version_parts("no digits"), None);
+        assert!(python_version_supported(3, 12));
+        assert!(python_version_supported(3, 13));
+        assert!(python_version_supported(3, 14));
+        assert!(!python_version_supported(3, 11));
+        assert!(!python_version_supported(3, 15));
     }
     #[test]
     fn matches_connector_pid_file() {

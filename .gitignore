@@ -265,6 +265,8 @@ tests/end_to_end/agents.config.json
 # Tauri native build output
 workspace/frontend/src-tauri/target/
 workspace/frontend/src-tauri/gen/
+workspace/frontend/src-tauri/bundled-runtime/*
+!workspace/frontend/src-tauri/bundled-runtime/.keep
 !workspace/frontend/src-tauri/Cargo.lock
 
 # Local release artifacts

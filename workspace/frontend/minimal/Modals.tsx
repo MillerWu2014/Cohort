@@ -22,6 +22,7 @@ import {
 } from "./api";
 import type { CloudAgentConfig, WorkspaceAgent } from "../lib/types";
 import type { Client, Run } from "./model";
+import { runtimeModeSummary, type RuntimeStatus } from "./runtime";
 import { IconButton, Toggle, Modal } from "./components";
 export function ProjectModal({
   convert,
@@ -498,6 +499,7 @@ export function SettingsModal({
   client,
   apiOnline,
   device,
+  runtime,
   theme,
   setTheme,
   displayName,
@@ -512,6 +514,7 @@ export function SettingsModal({
   client: Client | null;
   apiOnline: boolean;
   device: DeviceStatus | null;
+  runtime?: RuntimeStatus | null;
   theme: string;
   setTheme: (s: string) => void;
   displayName: string;
@@ -584,7 +587,11 @@ export function SettingsModal({
           <div className="setting-row">
             <div>
               <strong>{t("本地 API")}</strong>
-              <small>{t("127.0.0.1:18765 · 项目与消息服务")}</small>
+              <small>
+                {runtimeModeSummary(runtime || null) === "bundled"
+                  ? t("127.0.0.1:18765 · 已使用应用内置运行环境")
+                  : t("127.0.0.1:18765 · 项目与消息服务")}
+              </small>
             </div>
             <span className={`state-label ${apiOnline ? "success" : ""}`}>
               {apiOnline ? t("可用") : t("未连接")}
@@ -593,12 +600,23 @@ export function SettingsModal({
           <div className="setting-row">
             <div>
               <strong>{t("运行本机智能体")}</strong>
-              <small>{t("Agent Connector · 独立检测守护进程状态")}</small>
+              <small>
+                {runtime && !runtime.node
+                  ? t("需先就绪 Node.js 18 或更新版本")
+                  : !apiOnline
+                    ? t("需先连接本地 API")
+                    : t("Agent Connector · 独立检测守护进程状态")}
+              </small>
             </div>
             <Toggle
               label={t("运行本机连接器")}
               checked={!!device?.running}
-              disabled={!nativeAvailable() || busy}
+              disabled={
+                !nativeAvailable() ||
+                busy ||
+                (!!runtime && !runtime.node) ||
+                (!apiOnline && !device?.running)
+              }
               onChange={(v) => void run(() => onConnector(v))}
             />
           </div>

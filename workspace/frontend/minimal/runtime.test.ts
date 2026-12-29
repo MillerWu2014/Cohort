@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { runtimeGaps } from "./runtime";
+import { runtimeGaps, runtimeModeSummary } from "./runtime";
 
 it("asks only for what is missing, and skips Python once the API is up", () => {
   expect(
@@ -14,4 +14,26 @@ it("asks only for what is missing, and skips Python once the API is up", () => {
   expect(
     runtimeGaps({ node: true, python: true, pythonReady: true }, false),
   ).toEqual({ node: false, python: false, packages: false });
+});
+
+it("reports bundled runtime summary accurately", () => {
+  expect(
+    runtimeModeSummary({
+      node: true,
+      python: true,
+      pythonReady: true,
+      bundledNode: true,
+      bundledPython: true,
+    }),
+  ).toBe("bundled");
+  expect(
+    runtimeModeSummary({
+      node: true,
+      python: true,
+      pythonReady: true,
+      bundledNode: false,
+      bundledPython: true,
+    }),
+  ).toBe("partial");
+  expect(runtimeModeSummary(null)).toBe("external");
 });
