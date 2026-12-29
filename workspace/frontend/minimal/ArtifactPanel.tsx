@@ -1,4 +1,17 @@
-import { AtSign, FileText, Folder, FolderOpen, Plus, RefreshCw, X } from "lucide-react";
+import {
+  AtSign,
+  File,
+  FileSpreadsheet,
+  FileText,
+  Folder,
+  FolderOpen,
+  Globe,
+  Image,
+  Package,
+  Plus,
+  RefreshCw,
+  X,
+} from "lucide-react";
 import { AgentIcon } from "./Brand";
 import { Markdown } from "./Markdown";
 import { FileContextTarget } from "./FileMenu";
@@ -25,7 +38,8 @@ import {
   sortTeamMembers,
 } from "./roster";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import type { Artifact } from "./artifacts";
+import { artifactKind, type Artifact, type ArtifactKind } from "./artifacts";
+import { bytes, label as formatAgentLabel, time as formatTime } from "./helpers";
 import type { FileEntry, InspectorTab, Preview } from "./model";
 import type { TeamMember, WorkspaceAgent, WorkspaceMessage } from "../lib/types";
 import type { CollabApi } from "./collab/collab-api";
@@ -406,11 +420,39 @@ export const ArtifactPanel = memo(function ArtifactPanel({
             >
               {tab === "artifacts" &&
                 (artifacts.length ? (
-                  <div className="artifact-list" aria-label={t("当前会话文件")}>
+                  <div className="artifact-list" aria-label={t("当前会话产物")}>
                     {artifacts.map((file) => {
                       const active =
                         (!!file.fileId && preview?.fileId === file.fileId) ||
                         (!file.fileId && preview?.name === file.filename);
+                      const kind: ArtifactKind =
+                        file.kind ||
+                        artifactKind(file.filename, file.contentType);
+                      const Icon =
+                        kind === "web"
+                          ? Globe
+                          : kind === "image"
+                            ? Image
+                            : kind === "data"
+                              ? FileSpreadsheet
+                              : kind === "archive"
+                                ? Package
+                                : kind === "document"
+                                  ? FileText
+                                  : File;
+                      const producerLabel = file.producer
+                        ? formatAgentLabel(
+                            agents.find((a) => a.agentName === file.producer)
+                              ?.displayName || file.producer,
+                          )
+                        : "";
+                      const metaParts = [
+                        producerLabel,
+                        typeof file.size === "number" && file.size > 0
+                          ? bytes(file.size)
+                          : "",
+                        file.createdAt ? formatTime(file.createdAt) : "",
+                      ].filter(Boolean);
                       return (
                         <FileContextTarget
                           key={file.fileId || file.filename}
@@ -423,14 +465,25 @@ export const ArtifactPanel = memo(function ArtifactPanel({
                       <button
                         ref={active ? activeItemRef : undefined}
                         className={
-                          active ? "artifact-item active" : "artifact-item"
+                          active
+                            ? "artifact-item artifact-deliverable active"
+                            : "artifact-item artifact-deliverable"
                         }
                         aria-current={active ? "true" : undefined}
                         title={file.filename}
                         onClick={() => onOpen(file)}
                       >
-                        <FileText size={16} />
-                        <span>{file.filename.split("/").pop()}</span>
+                        <Icon size={16} />
+                        <span className="artifact-deliverable-body">
+                          <span className="artifact-deliverable-name">
+                            {file.filename.split("/").pop()}
+                          </span>
+                          {metaParts.length > 0 && (
+                            <span className="artifact-deliverable-meta">
+                              {metaParts.join(" · ")}
+                            </span>
+                          )}
+                        </span>
                       </button>
                     </FileContextTarget>
                   );
@@ -438,7 +491,7 @@ export const ArtifactPanel = memo(function ArtifactPanel({
               </div>
             ) : (
               <p className="muted inspector-empty">
-                {t("当前会话暂无产物，生成的文件会自动显示在这里。")}
+                {t("当前会话暂无产物，智能体交付的文档、图片或文件会显示在这里。")}
               </p>
             ))}
 

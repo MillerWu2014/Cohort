@@ -3,9 +3,16 @@ import {
   mergeSkillCatalog,
   skillInstallState,
   compatibleSkillAgent,
+  skillExternalUrl,
+  isGitHubUrl,
+  customSkillToHubSkill,
 } from "./skills";
 import { BUILTIN_SKILLS } from "./skill-catalog";
-import type { RegistrySkill, WorkspaceAgent } from "../lib/types";
+import type {
+  RegistrySkill,
+  WorkspaceAgent,
+  WorkspaceCustomSkill,
+} from "../lib/types";
 describe("restored Skill Hub", () => {
   it("retains all previous skills and bilingual descriptions without remote images", () => {
     expect(BUILTIN_SKILLS).toHaveLength(67);
@@ -81,5 +88,57 @@ describe("restored Skill Hub", () => {
       skill_status: { "claude-api": { state: "failed" } },
     };
     expect(skillInstallState(agent, skill)).toBe("failed");
+  });
+  it("builds safe external GitHub and https URLs from skill source metadata", () => {
+    const url = skillExternalUrl({
+      sourceRepo: "anthropics/skills",
+      sourcePath: "skills/claude-api",
+    });
+    expect(url).toBe(
+      "https://github.com/anthropics/skills/tree/HEAD/skills/claude-api",
+    );
+    expect(isGitHubUrl(url)).toBe(true);
+    expect(skillExternalUrl({ sourceRepo: "anthropics/skills" })).toBe(
+      "https://github.com/anthropics/skills",
+    );
+    expect(
+      skillExternalUrl({ sourceRepo: "https://skills.example.com/demo" }),
+    ).toBe("https://skills.example.com/demo");
+    expect(isGitHubUrl("https://skills.example.com/demo")).toBe(false);
+    expect(
+      skillExternalUrl({
+        sourceRepo: "anthropics/skills",
+        sourcePath: "../secret",
+      }),
+    ).toBeNull();
+    expect(
+      skillExternalUrl({ sourceRepo: "javascript:alert(1)" }),
+    ).toBeNull();
+    expect(
+      BUILTIN_SKILLS.every((s) => isGitHubUrl(skillExternalUrl(s))),
+    ).toBe(true);
+  });
+  it("converts project custom skills into HubSkill detail models", () => {
+    const local = customSkillToHubSkill({
+      id: "ws-skill-1",
+      name: "Release Checklist",
+      description: "Internal release steps",
+      category: "custom",
+      sourceType: "workspace_file",
+      fileId: "file-1",
+      filename: "release.md",
+      packageType: "md",
+      version: "1.2.0",
+    } as WorkspaceCustomSkill);
+    expect(local).toMatchObject({
+      id: "ws-skill-1",
+      installId: "ws-skill-1",
+      isProjectSkill: true,
+      localFileId: "file-1",
+      localFilename: "release.md",
+      packageType: "md",
+      version: "1.2.0",
+      mirrored: true,
+    });
   });
 });

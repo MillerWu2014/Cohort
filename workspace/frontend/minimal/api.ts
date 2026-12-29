@@ -71,6 +71,17 @@ export async function native<T>(
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<T>(command, args);
 }
+export async function openExternalUrl(url: string): Promise<void> {
+  const target = url.trim();
+  if (!target.startsWith("https://")) {
+    throw new Error(t("仅支持打开有效的 https:// 链接"));
+  }
+  if (nativeAvailable()) {
+    await native("open_external_url", { url: target });
+    return;
+  }
+  window.open(target, "_blank", "noopener,noreferrer");
+}
 export async function chooseDirectory(): Promise<string | null> {
   if (!nativeAvailable()) return null;
   const { open } = await import("@tauri-apps/plugin-dialog");
@@ -116,6 +127,19 @@ export function parseInvite(value: string): {
       ),
     );
   return { endpoint: `http://${host}:${port}`, code };
+}
+export function extractInviteLink(raw: string): string | null {
+  const match = /(?:agentteams|openagents):\/\/join\?[^\s"'<>]+/i.exec(
+    raw || "",
+  );
+  if (!match) return null;
+  const candidate = match[0].replace(/[),.;!?。，；！？]+$/, "");
+  try {
+    parseInvite(candidate);
+    return candidate;
+  } catch {
+    return null;
+  }
 }
 export async function inviteRequest<T>(
   endpoint: string,

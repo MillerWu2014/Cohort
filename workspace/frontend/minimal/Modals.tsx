@@ -7,11 +7,13 @@ import {
   FolderOpen,
   Globe,
   Laptop,
+  Link2,
   Loader2,
   Plus,
 } from "lucide-react";
 import {
   chooseDirectory,
+  extractInviteLink,
   local,
   native,
   nativeAvailable,
@@ -507,6 +509,7 @@ export function SettingsModal({
   busy,
   run,
   onClose,
+  onJoin,
   notice,
   onConnector,
 }: {
@@ -522,6 +525,7 @@ export function SettingsModal({
   busy: boolean;
   run: Run;
   onClose: () => void;
+  onJoin?: () => void;
   notice: (s: string) => void;
   onConnector: (s: boolean) => Promise<void>;
 }) {
@@ -546,21 +550,35 @@ export function SettingsModal({
         <section>
           <div className="field-heading">
             {" " + t("邀请加入当前项目会话") + " "}
-            <button
-              className="secondary-button"
-              disabled={
-                !client || busy || !project?.directory || !!project?.endpoint
-              }
-              onClick={() =>
-                void run(async () => {
-                  const result = await client!.createInvite("member");
-                  setInvite(result.url);
-                })
-              }
-            >
-              <Plus size={14} />
-              {" " + t("生成邀请码") + " "}
-            </button>
+            <div className="settings-invite-actions">
+              {onJoin && (
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={busy}
+                  onClick={onJoin}
+                >
+                  <Link2 size={14} />
+                  {" " + t("加入他人项目") + " "}
+                </button>
+              )}
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={
+                  !client || busy || !project?.directory || !!project?.endpoint
+                }
+                onClick={() =>
+                  void run(async () => {
+                    const result = await client!.createInvite("member");
+                    setInvite(result.url);
+                  })
+                }
+              >
+                <Plus size={14} />
+                {" " + t("生成邀请码") + " "}
+              </button>
+            </div>
           </div>
           <p className="muted">
             {" " + t("同局域网设备可加入项目会话，智能体仍在主机运行。") + " "}
@@ -889,11 +907,47 @@ export function JoinModal({
   const { t } = useI18n();
   const [url, setUrl] = useState(initialUrl),
     [name, setName] = useState(""),
+    [autoDetected, setAutoDetected] = useState(false),
     [info, setInfo] = useState<{
       workspaceName: string;
       role: string;
       status: string;
     } | null>(null);
+  useEffect(() => {
+    let active = true;
+    const inspect = async (raw: string, fromClipboard: boolean) => {
+      const link = extractInviteLink(raw);
+      if (!link) return;
+      if (fromClipboard) {
+        setUrl(link);
+        setAutoDetected(true);
+      }
+      try {
+        const invite = parseInvite(link);
+        const data = await inviteRequest<{
+          workspaceName: string;
+          role: string;
+          status: string;
+        }>(invite.endpoint, invite.code);
+        if (active) setInfo(data);
+      } catch {
+        // Keep the link filled so the user can retry or inspect any error explicitly.
+      }
+    };
+    if (initialUrl.trim()) {
+      void inspect(initialUrl, false);
+    } else if (typeof navigator !== "undefined" && navigator.clipboard?.readText) {
+      void navigator.clipboard
+        .readText()
+        .then((text) => {
+          if (active && text) void inspect(text, true);
+        })
+        .catch(() => {});
+    }
+    return () => {
+      active = false;
+    };
+  }, [initialUrl]);
   return (
     <Modal
       title={t("加入局域网项目会话")}
@@ -905,7 +959,7 @@ export function JoinModal({
         onSubmit={(e) => {
           e.preventDefault();
           void run(async () => {
-            const invite = parseInvite(url);
+            const invite = parseInvite(extractInviteLink(url) || url);
             const result = await inviteRequest<{
               slug: string;
               workspaceName: string;
@@ -936,10 +990,14 @@ export function JoinModal({
             value={url}
             onChange={(e) => {
               setUrl(e.target.value);
+              setAutoDetected(false);
               setInfo(null);
             }}
             placeholder="agentteams-v2://join?host=…"
           />
+          {autoDetected && (
+            <small>{t("已从剪贴板自动识别邀请链接")}</small>
+          )}
         </label>
         <button
           type="button"
@@ -947,7 +1005,7 @@ export function JoinModal({
           disabled={busy || !url.trim()}
           onClick={() =>
             void run(async () => {
-              const invite = parseInvite(url);
+              const invite = parseInvite(extractInviteLink(url) || url);
               setInfo(await inviteRequest(invite.endpoint, invite.code));
             })
           }
