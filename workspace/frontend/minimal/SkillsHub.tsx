@@ -17,6 +17,7 @@ import { SKILL_CATEGORIES } from "./skill-catalog";
 import {
   compatibleSkillAgent,
   customSkillToHubSkill,
+  formatSkillVersion,
   isGitHubUrl,
   mergeSkillCatalog,
   skillExternalUrl,
@@ -204,6 +205,7 @@ export function SkillsHub({
   if (selected) {
     const externalUrl = skillExternalUrl(selected);
     const githubExternal = isGitHubUrl(externalUrl);
+    const versionLabel = formatSkillVersion(selected.version);
     const compatibleOnlineAgents = agents.filter(
       (a) => a.status === "online" && compatibleSkillAgent(a, selected),
     );
@@ -231,12 +233,14 @@ export function SkillsHub({
             {externalUrl && (
               <button
                 type="button"
-                className="secondary-button"
+                className="primary-button"
                 onClick={() => void openThirdParty(externalUrl)}
               >
                 <ExternalLink size={14} />
                 <span>
-                  {githubExternal ? t("在 GitHub 查看") : t("查看外部页面")}
+                  {githubExternal
+                    ? t("在 GitHub 查看完整规范")
+                    : t("查看外部页面")}
                 </span>
               </button>
             )}
@@ -267,180 +271,133 @@ export function SkillsHub({
           </div>
         )}
 
-        <header className="skill-detail-hero">
-          <div className="skill-icon skill-detail-icon">
-            <Puzzle size={22} />
-          </div>
-          <div className="skill-detail-heading">
-            <div className="skill-detail-title-row">
-              <h2>{selected.name}</h2>
-              <span className="context-badge">
-                {selected.isProjectSkill
-                  ? t("本地技能")
-                  : categoryTitle(selected.category)}
-              </span>
-              {selected.version && (
-                <span className="context-badge">v{selected.version}</span>
+        <section className="skill-detail-card skill-detail-overview">
+          <header className="skill-detail-hero">
+            <div className="skill-icon skill-detail-icon">
+              <Puzzle size={19} />
+            </div>
+            <div className="skill-detail-heading">
+              <div className="skill-detail-title-row">
+                <h2>{selected.name}</h2>
+                <span className="context-badge">
+                  {selected.isProjectSkill
+                    ? t("本地技能")
+                    : categoryTitle(selected.category)}
+                </span>
+                {versionLabel && (
+                  <span className="context-badge">{versionLabel}</span>
+                )}
+              </div>
+              {selected.tags.length > 0 && (
+                <div className="catalog-tags">
+                  {selected.tags.map((tag) => (
+                    <span key={tag}>{tag}</span>
+                  ))}
+                </div>
               )}
             </div>
-            {(selected.author || sourceLabel) && (
-              <p className="muted skill-detail-subline">
-                {[selected.author, sourceLabel].filter(Boolean).join(" · ")}
-              </p>
-            )}
-            {selected.tags.length > 0 && (
-              <div className="catalog-tags">
-                {selected.tags.map((tag) => (
-                  <span key={tag}>{tag}</span>
-                ))}
+          </header>
+
+          <p className="skill-detail-desc">
+            {description(selected) || t("暂无简介")}
+          </p>
+
+          <dl className="skill-meta-list">
+            {selected.author && (
+              <div>
+                <dt>{t("作者")}</dt>
+                <dd>{selected.author}</dd>
               </div>
             )}
-          </div>
-        </header>
+            {sourceLabel && (
+              <div>
+                <dt>{t("来源")}</dt>
+                <dd>
+                  <code>{sourceLabel}</code>
+                </dd>
+              </div>
+            )}
+            {versionLabel && (
+              <div>
+                <dt>{t("版本")}</dt>
+                <dd>{versionLabel}</dd>
+              </div>
+            )}
+            {selected.license && (
+              <div>
+                <dt>{t("协议")}</dt>
+                <dd>{selected.license}</dd>
+              </div>
+            )}
+            {selected.localFilename && (
+              <div>
+                <dt>{t("文件")}</dt>
+                <dd>
+                  <code>{selected.localFilename}</code>
+                </dd>
+              </div>
+            )}
+            <div>
+              <dt>{t("适用范围")}</dt>
+              <dd>
+                {selected.mirrored
+                  ? t("兼容 Claude Code、Codex、Cursor")
+                  : t("通用技能目录")}
+              </dd>
+            </div>
+          </dl>
+        </section>
 
-        <div className="skill-detail-grid">
-          <section className="skill-detail-main">
-            <div className="skill-detail-card">
-              <h3>{t("技能简介")}</h3>
-              <p className="skill-detail-desc">
-                {description(selected) || t("暂无简介")}
-              </p>
-              <dl className="skill-meta-list">
-                {selected.author && (
-                  <div>
-                    <dt>{t("作者")}</dt>
-                    <dd>{selected.author}</dd>
-                  </div>
-                )}
-                {sourceLabel && (
-                  <div>
-                    <dt>{t("来源")}</dt>
-                    <dd>
-                      <code>{sourceLabel}</code>
-                    </dd>
-                  </div>
-                )}
-                {selected.version && (
-                  <div>
-                    <dt>{t("版本")}</dt>
-                    <dd>v{selected.version}</dd>
-                  </div>
-                )}
-                {selected.license && (
-                  <div>
-                    <dt>{t("协议")}</dt>
-                    <dd>{selected.license}</dd>
-                  </div>
-                )}
-                {selected.localFilename && (
-                  <div>
-                    <dt>{t("文件")}</dt>
-                    <dd>
-                      <code>{selected.localFilename}</code>
-                    </dd>
-                  </div>
-                )}
-                <div>
-                  <dt>{t("适用范围")}</dt>
-                  <dd>
-                    {selected.mirrored
-                      ? t("兼容 Claude Code、Codex、Cursor")
-                      : t("通用技能目录")}
-                  </dd>
-                </div>
-              </dl>
-              {externalUrl && (
-                <div className="skill-detail-external">
-                  <button
-                    type="button"
-                    className="primary-button"
-                    onClick={() => void openThirdParty(externalUrl)}
-                  >
-                    <ExternalLink size={14} />
-                    <span>
-                      {githubExternal
-                        ? t("在 GitHub 查看完整规范")
-                        : t("打开外部详情页")}
-                    </span>
-                  </button>
-                </div>
+        <section className="skill-detail-card">
+          <div className="skill-detail-section-head">
+            <div className="skill-detail-section-title">
+              <h3>{t("安装到智能体")}</h3>
+              {compatibleOnlineAgents.length > 0 && (
+                <span className="context-badge">
+                  {compatibleOnlineAgents.length}
+                </span>
               )}
             </div>
-
-            {selected.isProjectSkill && (
-              <div className="skill-detail-card">
-                <div className="field-heading">
-                  <h3>{t("技能规范")}</h3>
-                  {localDoc !== null && (
+            <p className="muted skill-detail-hint">
+              {t("由在线智能体安装技能，安装结果以智能体回报为准。")}
+            </p>
+          </div>
+          {!compatibleOnlineAgents.length ? (
+            <p className="muted skill-detail-empty">
+              {t(
+                "暂无可安装此技能的在线智能体，请先连接智能体并启动 Connector。",
+              )}
+            </p>
+          ) : (
+            <div className="skill-agent-grid">
+              {compatibleOnlineAgents.map((agent) => {
+                const state = skillInstallState(agent, selected);
+                const installed = state === "installed";
+                return (
+                  <div className="skill-agent-item" key={agent.agentName}>
+                    <div className="skill-agent-copy">
+                      <strong title={agent.displayName || agent.agentName}>
+                        {agent.displayName || agent.agentName}
+                      </strong>
+                      <small className={`skill-agent-state ${state}`}>
+                        {t(states[state])}
+                      </small>
+                    </div>
                     <button
                       type="button"
-                      className="subtle-button"
-                      onClick={() =>
-                        preview({
-                          name: selected.name,
-                          text: localDoc,
-                          source: t("项目技能"),
-                        })
-                      }
+                      className="secondary-button skill-agent-action"
+                      disabled={!!pending || state === "installing"}
+                      onClick={() => void action(agent, selected, installed)}
                     >
-                      <FileText size={14} />
-                      <span>{t("在侧边栏预览")}</span>
-                    </button>
-                  )}
-                </div>
-                {selected.packageType === "zip" ? (
-                  <p className="muted">
-                    {t("ZIP 技能包请安装到智能体后使用。")}
-                  </p>
-                ) : localDocLoading ? (
-                  <p className="muted">
-                    <Loader2 size={14} className="spin" /> {t("正在读取…")}
-                  </p>
-                ) : localDoc !== null ? (
-                  <div className="skill-detail-markdown">
-                    <Markdown content={localDoc || t("此文件为空")} />
-                  </div>
-                ) : null}
-              </div>
-            )}
-          </section>
-
-          <aside className="skill-detail-side">
-            <div className="skill-detail-card">
-              <h3>{t("安装到智能体")}</h3>
-              <p className="muted skill-detail-hint">
-                {t("由在线智能体安装技能，安装结果以智能体回报为准。")}
-              </p>
-              {!compatibleOnlineAgents.length ? (
-                <p className="muted">
-                  {t(
-                    "暂无可安装此技能的在线智能体，请先连接智能体并启动 Connector。",
-                  )}
-                </p>
-              ) : (
-                compatibleOnlineAgents.map((agent) => {
-                  const state = skillInstallState(agent, selected);
-                  const installed = state === "installed";
-                  return (
-                    <div className="setting-row" key={agent.agentName}>
-                      <div>
-                        <strong>{agent.displayName || agent.agentName}</strong>
-                        <small>{t(states[state])}</small>
-                      </div>
-                      <button
-                        type="button"
-                        className="secondary-button"
-                        disabled={!!pending || state === "installing"}
-                        onClick={() => void action(agent, selected, installed)}
-                      >
-                        {pending === agent.agentName ||
-                        state === "installing" ? (
-                          <Loader2 size={14} className="spin" />
-                        ) : installed ? (
-                          <Trash2 size={14} />
-                        ) : (
-                          <Download size={14} />
-                        )}{" "}
+                      {pending === agent.agentName ||
+                      state === "installing" ? (
+                        <Loader2 size={13} className="spin" />
+                      ) : installed ? (
+                        <Trash2 size={13} />
+                      ) : (
+                        <Download size={13} />
+                      )}
+                      <span>
                         {t(
                           installed
                             ? "移除技能"
@@ -448,14 +405,51 @@ export function SkillsHub({
                               ? "重试安装"
                               : states[state],
                         )}
-                      </button>
-                    </div>
-                  );
-                })
+                      </span>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {selected.isProjectSkill && (
+          <section className="skill-detail-card">
+            <div className="field-heading">
+              <h3>{t("技能规范")}</h3>
+              {localDoc !== null && (
+                <button
+                  type="button"
+                  className="subtle-button"
+                  onClick={() =>
+                    preview({
+                      name: selected.name,
+                      text: localDoc,
+                      source: t("项目技能"),
+                    })
+                  }
+                >
+                  <FileText size={14} />
+                  <span>{t("在侧边栏预览")}</span>
+                </button>
               )}
             </div>
-          </aside>
-        </div>
+            {selected.packageType === "zip" ? (
+              <p className="muted">
+                {t("ZIP 技能包请安装到智能体后使用。")}
+              </p>
+            ) : localDocLoading ? (
+              <p className="muted">
+                <Loader2 size={14} className="spin" /> {t("正在读取…")}
+              </p>
+            ) : localDoc !== null ? (
+              <div className="skill-detail-markdown">
+                <Markdown content={localDoc || t("此文件为空")} />
+              </div>
+            ) : null}
+          </section>
+        )}
       </div>
     );
   }
@@ -554,7 +548,7 @@ export function SkillsHub({
                 >
                   <div className="skill-top">
                     <div className="skill-icon">
-                      <Puzzle size={19} />
+                      <Puzzle size={16} />
                     </div>
                     <div className="skill-top-right">
                       <span className="context-badge">
@@ -636,7 +630,7 @@ export function SkillsHub({
               >
                 <div className="skill-top">
                   <div className="skill-icon">
-                    <Puzzle size={19} />
+                    <Puzzle size={16} />
                   </div>
                   <span className="context-badge">{t("本地技能")}</span>
                 </div>

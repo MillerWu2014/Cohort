@@ -119,6 +119,12 @@ export function isGitHubUrl(url: string | null | undefined): boolean {
   }
 }
 
+export function formatSkillVersion(version?: string | null): string {
+  const value = (version || "").trim();
+  if (!value) return "";
+  return /^\d/.test(value) ? `v${value}` : value;
+}
+
 export function skillInstallState(
   agent: WorkspaceAgent,
   skill: Pick<HubSkill, "id" | "installId">,
