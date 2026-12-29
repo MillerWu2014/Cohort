@@ -131,7 +131,22 @@ workspace/frontend/src-tauri/target/<target>/release/bundle/dmg/*.dmg
 
 构建完成后如需清理暂存的内置运行时，可执行 `npm --prefix workspace/frontend run clean:runtime`（下载缓存保留在 `~/.cache/agentteams-runtime`）。
 
-上述命令已在本机完成 macOS Apple Silicon (`aarch64`) 与 macOS Intel (`x86_64`) 自包含 DMG 构建与纯净环境验收。GitHub Actions 同步构建 macOS arm64、macOS Intel、Windows x64 和 Linux x64 的自包含安装包。通用二进制仍未构建。
+### 一键构建并收集 macOS 双架构 DMG（推荐发版）
+
+使用本机一键脚本同时构建 Apple Silicon + Intel 自包含 DMG、生成 `SHA256SUMS-macos.txt`，并可选自动上传到指定 GitHub Release（需要已安装并登录 `gh`）：
+
+```sh
+# 仅构建并收集到 artifacts/macos-release/
+npm --prefix workspace/frontend run release:macos
+
+# 构建并自动上传/补传到指定 tag 的 GitHub Release
+npm --prefix workspace/frontend run release:macos -- --tag v0.5.1 --upload
+
+# 复用已打好的 DMG 直接汇总并上传
+npm --prefix workspace/frontend run release:macos -- --tag v0.5.1 --skip-build --upload
+```
+
+上述命令已在本机完成 macOS Apple Silicon (`aarch64`) 与 macOS Intel (`x86_64`) 自包含 DMG 构建与纯净环境验收。GitHub Actions 默认自动构建 Windows x64 和 Linux x64，并支持通过手动触发 `include_macos=true` 补充在云端构建 macOS。通用二进制仍未构建。
 
 ## 5. 安装与启动
 
@@ -207,15 +222,15 @@ OPENAGENTS_NODE="$(command -v node)" \
 
 | 流程 | 默认检查与产物 |
 | --- | --- |
-| `AgentTeams Desktop` | 前端类型检查、测试和 Vite 构建；随后构建未签名安装包：macOS arm64 与 Intel 的 `.app` ZIP 和 `.dmg`，Windows x64 的 NSIS 安装程序和 `.msi`，Linux x64 的 `.deb`、`.rpm` 和 AppImage。每组附带 SHA256，保留 14 天 |
+| `AgentTeams Desktop` | 前端类型检查、测试和 Vite 构建；随后默认构建未签名自包含安装包（Windows x64 的 NSIS/MSI 与 Linux x64 的 `.deb`/`.rpm`/AppImage；手动触发可勾选 `include_macos` 追加 macOS arm64 与 Intel）。每组附带 SHA256，保留 14 天 |
 | `AgentTeams Connector` | Ubuntu、macOS、Windows 上的 Connector 测试及注册表同步检查 |
 | `AgentTeams Backend` | Python 3.12、3.13 上的桌面后端回归，范围由 `workspace/backend/tests/desktop_suite.txt` 明确列出；上传测试报告 |
 | `Workflow validation` | 校验 Actions YAML、表达式和 shell 命令 |
 | `Check commit messages` | PR 提交信息检查 |
 
-分支推送和 PR 的安装包从该次运行的 **Artifacts** 下载，保留 14 天。macOS 应用先经过 `ditto` 归档，以保留应用结构与可执行权限。推送 `v*` 标签时，四个平台的自包含安装包（内置 Python 3.13 + Node 22 LTS）会创建或更新同名 GitHub Release。流程不发布 npm 包。
+分支推送和 PR 的安装包从该次运行的 **Artifacts** 下载，保留 14 天。推送 `v*` 标签时，Actions 会自动把已构建成功的安装包（默认 Windows x64 + Linux x64）发布到同名 GitHub Release，不会因单个平台失败而阻断发布；本机通过 `release:macos -- --tag <v*> --upload` 补传的 macOS arm64 / Intel DMG 会自动合并到同一 Release（`--clobber`）。流程不发布 npm 包。
 
-手动运行 `AgentTeams Desktop` 时，可以关闭 `build_packages`，只检查前端。手动运行 `AgentTeams Backend` 时，`suite=full` 会执行完整历史后端套件。
+手动运行 `AgentTeams Desktop` 时，可以关闭 `build_packages` 只检查前端，或开启 `include_macos` 在云端追加构建 macOS 包。手动运行 `AgentTeams Backend` 时，`suite=full` 会执行完整历史后端套件。
 
 默认后端门禁覆盖当前桌面的项目绑定、局域网加入、消息补选 Agent、频道成员、文件、定时任务、技能及云端 Agent 配置。完整历史套件仍包含已移除的 Yumi、旧登录和云端站点场景，目前存在失败；它保留为显式手动诊断入口，不代表默认桌面回归已经覆盖所有历史功能。
 
