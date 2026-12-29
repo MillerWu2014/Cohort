@@ -14,6 +14,7 @@
     "desktop:build": "tauri build",
     "prepare:runtime": "node ../../scripts/prepare-desktop-runtime.mjs",
     "clean:runtime": "node ../../scripts/prepare-desktop-runtime.mjs --clean",
+    "release:macos": "node ../../scripts/release-macos-local.mjs",
     "typecheck:desktop": "tsc -p tsconfig.desktop.json",
     "preview": "vite preview --host 127.0.0.1",
     "format": "prettier --write minimal desktop vite.config.ts src-tauri/*.json src-tauri/capabilities/*.json"
