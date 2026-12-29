@@ -254,6 +254,8 @@ def add_cloud_agent(
             cfg.system_prompt = None if is_builtin else body.system_prompt
             cfg.max_tokens = None if is_builtin else body.max_tokens
             cfg.status = "active"
+        from app.services.local_members import share_local_project_agents
+        share_local_project_agents(db, workspace, [body.agent_name])
         db.commit()
         logger.info(
             "cloud_agents: reactivated %s (%s/%s) in workspace %s",
@@ -286,6 +288,9 @@ def add_cloud_agent(
         description=member_description,
     )
     db.add(member)
+    db.flush()
+    from app.services.local_members import share_local_project_agents
+    share_local_project_agents(db, workspace, [body.agent_name])
 
     db.commit()
 

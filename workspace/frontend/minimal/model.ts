@@ -1,5 +1,6 @@
 import type { projectApi } from "./api";
 export type View = "chat" | "files" | "routines" | "skills";
+export type InspectorTab = "artifacts" | "files" | "members";
 export type Overlay =
   | null
   | "project"

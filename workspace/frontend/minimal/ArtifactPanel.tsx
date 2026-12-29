@@ -1,4 +1,5 @@
-import { FileText, Folder, FolderOpen, RefreshCw, X } from "lucide-react";
+import { AtSign, FileText, Folder, FolderOpen, Plus, RefreshCw, X } from "lucide-react";
+import { AgentIcon } from "./Brand";
 import { Markdown } from "./Markdown";
 import { FileContextTarget } from "./FileMenu";
 import { IconButton } from "./components";
@@ -14,10 +15,19 @@ import {
   type ParsedChange,
 } from "./ChangePanel";
 import { native, nativeAvailable, type Project } from "./api";
-import { memo, useEffect, useRef, useState } from "react";
+import {
+  agentOwnerLabel,
+  agentSourceKind,
+  agentStatusKind,
+  isLocalMemberEmail,
+  memberDisplayName,
+  sortRosterAgents,
+  sortTeamMembers,
+} from "./roster";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { Artifact } from "./artifacts";
-import type { FileEntry, Preview } from "./model";
-import type { WorkspaceMessage } from "../lib/types";
+import type { FileEntry, InspectorTab, Preview } from "./model";
+import type { TeamMember, WorkspaceAgent, WorkspaceMessage } from "../lib/types";
 
 const INSPECTOR_SPLIT_KEY = "agentteams:inspector-split";
 const DEFAULT_INSPECTOR_SPLIT = 38;
@@ -49,6 +59,15 @@ export const ArtifactPanel = memo(function ArtifactPanel({
   project,
   messages = [],
   session = "",
+  activeTab,
+  onTabChange,
+  members = [],
+  agents = [],
+  selfEmail = "",
+  selfName = "",
+  onMentionAgent,
+  onOpenAgents,
+  onInvite,
   onOpen,
   onPreview,
   onDismissPreview,
@@ -59,6 +78,15 @@ export const ArtifactPanel = memo(function ArtifactPanel({
   project?: Project;
   messages?: WorkspaceMessage[];
   session?: string;
+  activeTab?: InspectorTab;
+  onTabChange?: (tab: InspectorTab) => void;
+  members?: TeamMember[];
+  agents?: WorkspaceAgent[];
+  selfEmail?: string;
+  selfName?: string;
+  onMentionAgent?: (agentName: string) => void;
+  onOpenAgents?: () => void;
+  onInvite?: () => void;
   onOpen: (file: Artifact) => void;
   onPreview?: (preview: Preview) => void;
   onDismissPreview?: () => void;
@@ -67,9 +95,14 @@ export const ArtifactPanel = memo(function ArtifactPanel({
   const { t } = useI18n();
   const directory = project?.directory || "";
   const local = !!directory && !project?.endpoint && nativeAvailable();
-  const [tab, setTab] = useState<"artifacts" | "files">(
-    preview?.tab || "artifacts",
+  const [internalTab, setInternalTab] = useState<InspectorTab>(
+    activeTab || preview?.tab || "artifacts",
   );
+  const tab = activeTab ?? internalTab;
+  const setTab = (next: InspectorTab) => {
+    setInternalTab(next);
+    onTabChange?.(next);
+  };
   const [fileMode, setFileMode] = useState<"all" | "changes">("all");
   const [viewMode, setViewMode] = useState<"diff" | "full">("diff");
   const [splitRatio, setSplitRatio] = useState<number>(readInspectorSplit);
@@ -213,7 +246,26 @@ export const ArtifactPanel = memo(function ArtifactPanel({
     setSplitRatio(clampInspectorSplit(next));
   const resetSplit = () => setSplitRatio(DEFAULT_INSPECTOR_SPLIT);
 
-  const hasPreview = !!preview && preview.kind !== "folder";
+  const sortedMembers = useMemo(
+    () => sortTeamMembers(members, selfEmail),
+    [members, selfEmail],
+  );
+  const sortedAgents = useMemo(() => sortRosterAgents(agents), [agents]);
+  const rosterCount = sortedMembers.length + sortedAgents.length;
+  const hostLabel = t("主机");
+  const isRemoteProject = !!project?.endpoint;
+  const canInviteMembers = !isRemoteProject && !!project?.directory && !!onInvite;
+  const canAddAgents = !isRemoteProject && !!onOpenAgents;
+  const roleLabel = (member: TeamMember) => {
+    if (member.role === "owner") return t("主机 / 所有者");
+    if (member.role === "admin") return t("管理员");
+    if (member.role === "viewer") return t("访客");
+    if (isLocalMemberEmail(member.email)) return t("局域网成员");
+    return t("成员");
+  };
+
+  const hasPreview =
+    tab !== "members" && !!preview && preview.kind !== "folder";
   const showDiff =
     !!activeChange && (activeChange.kind === "deleted" || viewMode === "diff");
   const desktopHint = t(
@@ -244,6 +296,16 @@ export const ArtifactPanel = memo(function ArtifactPanel({
               <span className="inspector-badge">
                 {changes.workspaceChanges.length}
               </span>
+            )}
+          </button>
+          <button
+            type="button"
+            aria-pressed={tab === "members"}
+            onClick={() => setTab("members")}
+          >
+            {t("成员")}
+            {rosterCount > 0 && (
+              <span className="inspector-count">{rosterCount}</span>
             )}
           </button>
         </div>
@@ -520,6 +582,178 @@ export const ArtifactPanel = memo(function ArtifactPanel({
             ) : (
               <p className="muted inspector-empty">{desktopHint}</p>
             ))}
+
+          {tab === "members" && (
+            <div className="roster-panel" aria-label={t("项目成员与智能体")}>
+              <section className="roster-section">
+                <div className="roster-section-head">
+                  <span>
+                    {t("人员")} ({sortedMembers.length})
+                  </span>
+                  {canInviteMembers && (
+                    <button
+                      type="button"
+                      className="roster-section-action"
+                      onClick={onInvite}
+                    >
+                      <Plus size={12} />
+                      <span>{t("邀请")}</span>
+                    </button>
+                  )}
+                </div>
+                {sortedMembers.length ? (
+                  <div className="roster-list">
+                    {sortedMembers.map((member) => {
+                      const display = memberDisplayName(member, {
+                        selfEmail,
+                        selfName,
+                        hostLabel,
+                      });
+                      const isSelf =
+                        !!selfEmail &&
+                        member.email.trim().toLowerCase() ===
+                          selfEmail.trim().toLowerCase();
+                      const initial =
+                        Array.from(display.trim())[0]?.toUpperCase() || "?";
+                      return (
+                        <div className="roster-row" key={member.email}>
+                          <div className="roster-avatar" aria-hidden="true">
+                            {initial}
+                          </div>
+                          <div className="roster-info">
+                            <div className="roster-name-row">
+                              <span className="roster-name" title={display}>
+                                {display}
+                              </span>
+                              {isSelf && (
+                                <span className="roster-self-tag">
+                                  {t("我")}
+                                </span>
+                              )}
+                            </div>
+                            <span className="roster-meta">
+                              {roleLabel(member)}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="muted roster-empty">{t("暂无成员信息")}</p>
+                )}
+              </section>
+
+              <section className="roster-section">
+                <div className="roster-section-head">
+                  <span>
+                    {t("智能体")} ({sortedAgents.length})
+                  </span>
+                  {canAddAgents && (
+                    <button
+                      type="button"
+                      className="roster-section-action"
+                      onClick={onOpenAgents}
+                    >
+                      <Plus size={12} />
+                      <span>{t("添加")}</span>
+                    </button>
+                  )}
+                </div>
+                {sortedAgents.length ? (
+                  <div className="roster-list">
+                    {sortedAgents.map((agent) => {
+                      const status = agentStatusKind(agent);
+                      const statusText =
+                        status === "working"
+                          ? t("工作中")
+                          : status === "online"
+                            ? t("在线")
+                            : t("离线");
+                      const owner = agentOwnerLabel(agent, sortedMembers, {
+                        selfEmail,
+                        selfName,
+                        hostLabel,
+                      });
+                      const sourceKind = agentSourceKind(agent);
+                      const sourceText =
+                        sourceKind === "cloud"
+                          ? t("云端 API")
+                          : sourceKind === "device"
+                            ? t("设备智能体")
+                            : t("本机 CLI");
+                      const metaParts = [owner, sourceText];
+                      if (agent.model) metaParts.push(agent.model);
+                      const display = agent.displayName || agent.agentName;
+                      return (
+                        <div className="roster-row" key={agent.agentName}>
+                          <div
+                            className="roster-agent-icon"
+                            aria-hidden="true"
+                          >
+                            <AgentIcon type={agent.agentType} size={18} />
+                            <span
+                              className={`roster-status-dot ${status}`}
+                            />
+                          </div>
+                          <div className="roster-info">
+                            <div className="roster-name-row">
+                              <span
+                                className="roster-name"
+                                title={agent.agentName}
+                              >
+                                {display}
+                              </span>
+                              <span className={`roster-state ${status}`}>
+                                {statusText}
+                              </span>
+                            </div>
+                            <span
+                              className="roster-meta"
+                              title={metaParts.join(" · ")}
+                            >
+                              {metaParts.join(" · ")}
+                            </span>
+                          </div>
+                          {onMentionAgent && (
+                            <button
+                              type="button"
+                              className="roster-mention-btn"
+                              title={t("在对话中点名 {0}", { "0": display })}
+                              aria-label={t("在对话中点名 {0}", {
+                                "0": display,
+                              })}
+                              onClick={() => onMentionAgent(agent.agentName)}
+                            >
+                              <AtSign size={13} />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="roster-empty-block">
+                    <p className="muted roster-empty">
+                      {isRemoteProject
+                        ? t("主机暂未开启或共享智能体。")
+                        : t("当前项目暂无可用智能体。")}
+                    </p>
+                    {canAddAgents && (
+                      <button
+                        type="button"
+                        className="subtle-button"
+                        onClick={onOpenAgents}
+                      >
+                        <Plus size={13} />
+                        <span>{t("连接智能体")}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
 
           {note && <p className="muted inspector-empty">{note}</p>}
         </div>

@@ -110,3 +110,172 @@ def test_remote_device_pairing_is_separate_from_member_invitation(monkeypatch):
     joined = remote.post("/v1/join", json={"agent_name": "remote-codex", "agent_type": "codex", "network": project["slug"], "token": token})
     assert joined.status_code == 200, joined.text
     assert remote.post("/v1/nodes/redeem", json={"code": code, "node_key": "second-device"}).status_code != 200
+
+
+def test_lan_member_can_discover_and_mention_host_agents(monkeypatch):
+    monkeypatch.setenv("LOCAL_LAN_GUARD", "1")
+    local = TestClient(app, client=("127.0.0.1", 50000))
+    remote = TestClient(app, client=("192.0.2.8", 9))
+
+    project = local.post("/v1/local/projects", json={"name": "AgentTeams"}).json()["data"]
+    slug, token = project["slug"], project["token"]
+    owner_headers = {"X-Workspace-Token": token}
+
+    # Host joins a local CLI agent and adds a cloud agent to the local project.
+    joined_agent = local.post(
+        "/v1/join",
+        json={"agent_name": "host-codex", "agent_type": "codex", "network": slug, "token": token},
+    )
+    assert joined_agent.status_code == 200, joined_agent.text
+
+    cloud = local.post(
+        "/v1/cloud-agents",
+        headers=owner_headers,
+        json={
+            "network": slug,
+            "agent_name": "host-cloud",
+            "provider": "openai",
+            "model": "gpt-4o-mini",
+            "api_key": "sk-test-local-cloud",
+        },
+    )
+    assert cloud.status_code == 200, cloud.text
+
+    # Host creates a public session before the remote member joins.
+    host_channel_resp = local.post(
+        "/v1/events",
+        headers=owner_headers,
+        json={
+            "network": slug,
+            "type": "network.channel.create",
+            "source": "human:user",
+            "target": "core",
+            "payload": {"title": "共享会话"},
+        },
+    )
+    assert host_channel_resp.status_code == 200, host_channel_resp.text
+    shared_channel = host_channel_resp.json()["data"]["metadata"]["channel_name"]
+
+    # Remote teammate joins via LAN invite.
+    inv = local.post(
+        f"/v1/workspaces/{slug}/invites",
+        json={"role": "member"},
+        headers=owner_headers,
+    ).json()["data"]
+    member = remote.post(
+        f"/v1/invites/{inv['code']}/accept",
+        json={"displayName": "MIller"},
+    ).json()["data"]
+    member_headers = {"Authorization": f"Bearer {member['memberToken']}"}
+
+    # 1. Remote member sees both host agents in /v1/discover and can start threads with them.
+    discovered = remote.get("/v1/discover", params={"network": slug}, headers=member_headers)
+    assert discovered.status_code == 200, discovered.text
+    agents = {
+        a["address"].removeprefix("openagents:"): a
+        for a in discovered.json()["data"]["agents"]
+    }
+    assert "host-codex" in agents and agents["host-codex"]["can_start_thread"] is True
+    assert "host-cloud" in agents and agents["host-cloud"]["can_start_thread"] is True
+
+    # 2. Remote member can create a new session targeting a host agent and @mention it.
+    created_thread = remote.post(
+        "/v1/events",
+        headers=member_headers,
+        json={
+            "network": slug,
+            "type": "network.channel.create",
+            "source": "human:user",
+            "target": "core",
+            "payload": {"title": "远程新会话", "participants": ["host-codex"]},
+        },
+    )
+    assert created_thread.status_code == 200, created_thread.text
+    remote_channel = created_thread.json()["data"]["metadata"]["channel_name"]
+
+    posted = remote.post(
+        "/v1/events",
+        headers=member_headers,
+        json={
+            "network": slug,
+            "type": "workspace.message.posted",
+            "source": "human:user",
+            "target": f"channel/{remote_channel}",
+            "payload": {"content": "@host-codex 请帮忙看下问题", "sender_name": "MIller"},
+        },
+    )
+    assert posted.status_code == 200, posted.text
+    meta = posted.json()["data"]["metadata"]
+    assert meta["target_agents"] == ["host-codex"]
+    assert not meta.get("blocked_agents")
+
+    # 3. Remote member can add a host agent to an existing public channel before first post and @mention it.
+    added = remote.post(
+        "/v1/events",
+        headers=member_headers,
+        json={
+            "network": slug,
+            "type": "network.channel.join",
+            "source": "human:user",
+            "target": f"channel/{shared_channel}",
+            "payload": {"channel": shared_channel, "agent_name": "host-codex"},
+        },
+    )
+    assert added.status_code == 200, added.text
+
+    shared_post = remote.post(
+        "/v1/events",
+        headers=member_headers,
+        json={
+            "network": slug,
+            "type": "workspace.message.posted",
+            "source": "human:user",
+            "target": f"channel/{shared_channel}",
+            "payload": {"content": "@host-codex 在共享会话里协作", "sender_name": "MIller"},
+        },
+    )
+    assert shared_post.status_code == 200, shared_post.text
+    assert shared_post.json()["data"]["metadata"]["target_agents"] == ["host-codex"]
+
+
+def test_local_project_listing_backfills_grants_for_existing_agents(monkeypatch, db):
+    from app.models import Workspace, WorkspaceMember
+
+    monkeypatch.setenv("LOCAL_LAN_GUARD", "1")
+    local = TestClient(app, client=("127.0.0.1", 50000))
+    remote = TestClient(app, client=("192.0.2.8", 9))
+
+    project = local.post("/v1/local/projects", json={"name": "LegacyLocal"}).json()["data"]
+    slug, token = project["slug"], project["token"]
+    inv = local.post(
+        f"/v1/workspaces/{slug}/invites",
+        json={"role": "member"},
+        headers={"X-Workspace-Token": token},
+    ).json()["data"]
+    member = remote.post(
+        f"/v1/invites/{inv['code']}/accept",
+        json={"displayName": "EarlyJoiner"},
+    ).json()["data"]
+    member_headers = {"Authorization": f"Bearer {member['memberToken']}"}
+
+    # Simulate a pre-existing agent row created before automatic local sharing existed.
+    ws = db.query(Workspace).filter_by(slug=slug).one()
+    db.add(WorkspaceMember(
+        workspace_id=ws.id,
+        agent_name="legacy-agent",
+        role="member",
+        agent_type="claude",
+        owner_email="local@localhost",
+        visibility="personal",
+        status="online",
+    ))
+    db.commit()
+
+    before = remote.get("/v1/discover", params={"network": slug}, headers=member_headers).json()["data"]["agents"]
+    assert all(a["address"] != "openagents:legacy-agent" for a in before)
+
+    # Opening the host app (/v1/local/projects) backfills grants for existing local agents.
+    assert local.get("/v1/local/projects").status_code == 200
+
+    after = remote.get("/v1/discover", params={"network": slug}, headers=member_headers).json()["data"]["agents"]
+    assert any(a["address"] == "openagents:legacy-agent" and a["can_start_thread"] for a in after)

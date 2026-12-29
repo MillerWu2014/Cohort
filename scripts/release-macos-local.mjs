@@ -79,34 +79,75 @@ function findDmgForTarget(target) {
   return dmgs[0] || null;
 }
 
-function uploadToRelease(tag, files) {
-  const ghCheck = spawnSync("gh", ["--version"], { stdio: "ignore" });
-  if (ghCheck.status !== 0) {
+function resolveGhBinary() {
+  const candidates = ["gh", "/opt/homebrew/bin/gh", "/usr/local/bin/gh"];
+  for (const bin of candidates) {
+    const res = spawnSync(bin, ["--version"], { stdio: "ignore" });
+    if (res.status === 0) return bin;
+  }
+  return null;
+}
+
+function resolveOriginRepo() {
+  const res = spawnSync("git", ["remote", "get-url", "origin"], {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+  });
+  if (res.status !== 0) return "";
+  const url = (res.stdout || "").trim();
+  const match = url.match(/github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?$/);
+  return match ? match[1] : "";
+}
+
+function uploadToRelease(tag, files, repo) {
+  const gh = resolveGhBinary();
+  if (!gh) {
     console.error("\n[release] GitHub CLI (gh) is not installed.");
     console.error("Install & sign in first: brew install gh && gh auth login");
     console.error(
-      `Then upload manually:\n  gh release upload ${tag} ${files.map((f) => JSON.stringify(f)).join(" ")} --clobber`,
+      `Then upload manually:\n  gh release upload ${tag} ${files.map((f) => JSON.stringify(f)).join(" ")} --clobber${repo ? ` --repo ${repo}` : ""}`,
     );
     process.exit(1);
   }
-  const authCheck = spawnSync("gh", ["auth", "status"], { stdio: "ignore" });
+  const authCheck = spawnSync(gh, ["auth", "status"], { stdio: "ignore" });
   if (authCheck.status !== 0) {
     console.error("\n[release] GitHub CLI is not authenticated. Run: gh auth login");
     process.exit(1);
   }
 
-  const view = spawnSync("gh", ["release", "view", tag], {
+  const repoArgs = repo ? ["--repo", repo] : [];
+  const view = spawnSync(gh, ["release", "view", tag, "--json", "isDraft", ...repoArgs], {
     cwd: REPO_ROOT,
-    stdio: "ignore",
+    encoding: "utf8",
   });
   if (view.status === 0) {
     console.log(`[release] Uploading macOS assets to existing Release ${tag}…`);
-    run("gh", ["release", "upload", tag, ...files, "--clobber"]);
+    run(gh, ["release", "upload", tag, ...files, "--clobber", ...repoArgs]);
+    let isDraft = false;
+    try {
+      isDraft = Boolean(JSON.parse(view.stdout || "{}").isDraft);
+    } catch {
+      isDraft = false;
+    }
+    if (isDraft) {
+      console.log(`[release] Publishing Draft Release ${tag}…`);
+      run(gh, ["release", "edit", tag, "--draft=false", ...repoArgs]);
+    }
   } else {
     console.log(`[release] Creating Release ${tag} with macOS assets…`);
     const notes =
       "未签名自包含安装包，内置 Python 3.13（含桌面后端依赖）与 Node.js 22 LTS，无需提前安装 Python 或 Node.js。校验值见 SHA256SUMS-*.txt。";
-    run("gh", ["release", "create", tag, ...files, "--title", tag, "--notes", notes]);
+    run(gh, [
+      "release",
+      "create",
+      tag,
+      ...files,
+      "--title",
+      tag,
+      "--notes",
+      notes,
+      ...repoArgs,
+    ]);
   }
 }
 
@@ -178,12 +219,13 @@ function main() {
     console.log(`  - ${file} (${sizeMiB} MiB)`);
   }
 
+  const repo = resolveOriginRepo();
   if (opts.upload) {
-    uploadToRelease(opts.tag, collected);
+    uploadToRelease(opts.tag, collected, repo);
     console.log(`\n[release] Uploaded macOS assets to GitHub Release ${opts.tag}.`);
   } else if (opts.tag) {
     console.log(
-      `\n[release] Ready to upload:\n  gh release upload ${opts.tag} ${collected.map((f) => JSON.stringify(f)).join(" ")} --clobber`,
+      `\n[release] Ready to upload:\n  gh release upload ${opts.tag} ${collected.map((f) => JSON.stringify(f)).join(" ")} --clobber${repo ? ` --repo ${repo}` : ""}`,
     );
   }
 }

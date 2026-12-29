@@ -139,8 +139,10 @@ def _projects(db: Session, user: User) -> list[Workspace]:
 @router.get("/project")
 def get_local_project(db: Session = Depends(get_db)):
     """Return the default local project, creating it on first open."""
+    from app.services.local_members import share_local_project_agents
     user = _user(db)
     workspace = _ensure_default(db, user)
+    share_local_project_agents(db, workspace)
     db.commit()
     return success_response(_payload(workspace))
 
@@ -150,8 +152,11 @@ def list_local_projects(request: Request, db: Session = Depends(get_db)):
     denied = _local_request(request)
     if denied:
         return denied
+    from app.services.local_members import share_local_project_agents
     user = _user(db)
     rows = _projects(db, user)
+    for row in rows:
+        share_local_project_agents(db, row)
     db.commit()
     return success_response([_payload(row) for row in rows])
 

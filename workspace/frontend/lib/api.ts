@@ -1624,9 +1624,18 @@ export class WorkspaceApi {
       enabledSkills: a.enabled_skills || null,
       model: a.model || null,
       status: a.status,
-      lastHeartbeatAt: null,
-      joinedAt: null,
+      lastHeartbeatAt: a.last_heartbeat_at || null,
+      joinedAt: a.joined_at || null,
       builtin: a.builtin ?? false,
+      canStartThread: a.can_start_thread,
+      isShared: a.is_shared,
+      ownerEmail: a.owner_email || null,
+      visibility: a.visibility,
+      presenceState: a.presence_state || null,
+      busyChannels: a.busy_channels || [],
+      queueDepth: a.queue_depth ?? 0,
+      runtimeStatus: a.runtime_status,
+      runtimeName: a.runtime_name || null,
     }));
   }
 

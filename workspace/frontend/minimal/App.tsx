@@ -25,6 +25,7 @@ import { isImageAttachment, writeClipboard } from "./clipboard";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AtSign,
+  Bot,
   Check,
   FileText,
   Folder,
@@ -36,6 +37,7 @@ import {
   Share2,
   SlidersHorizontal,
   Trash2,
+  Users,
   X,
   Clock3,
   Puzzle,
@@ -80,11 +82,12 @@ import { deriveSessionTitle, isDefaultSessionTitle } from "./session-title";
 import { runtimeGaps, type RuntimeProgress, type RuntimeStatus } from "./runtime";
 import type {
   NetworkChannel,
+  TeamMember,
   WorkspaceAgent,
   WorkspaceFile,
   WorkspaceMessage,
 } from "../lib/types";
-import type { View, Overlay, Preview, FileEntry } from "./model";
+import type { View, Overlay, Preview, FileEntry, InspectorTab } from "./model";
 import {
   titles,
   label,
@@ -182,6 +185,7 @@ export default function App() {
   const [hasEarlier, setHasEarlier] = useState(false);
   const [resourceRevision, setResourceRevision] = useState(0);
   const [agents, setAgents] = useState<WorkspaceAgent[]>([]);
+  const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
   const [device, setDevice] = useState<DeviceStatus | null>(null);
   const [apiOnline, setApiOnline] = useState(false);
   const [runtime, setRuntime] = useState<RuntimeStatus | null>(null);
@@ -232,6 +236,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const composerRef = useRef<ComposerHandle>(null);
   const pendingReference = useRef("");
+  const pendingMention = useRef("");
   const pendingSessionRef = useRef<{ projectKey: string; channel: string } | null>(
     null,
   );
@@ -262,6 +267,7 @@ export default function App() {
     [],
   );
   const [artifactsOpen, setArtifactsOpen] = useState(false);
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>("artifacts");
   const [sessionFiles, setSessionFiles] = useState<WorkspaceFile[]>([]);
   const [theme, setTheme] = useState(() =>
     readPreference("oa:minimal:theme", "system"),
@@ -540,14 +546,16 @@ export default function App() {
     setSessions([]);
     setMessages([]);
     setAgents([]);
+    setTeamMembers([]);
     composerRef.current?.clear();
     setPreviewSafe(null);
     let stopped = false;
     const refresh = async () => {
       try {
-        const [discovery, members] = await Promise.all([
+        const [discovery, members, team] = await Promise.all([
           client.discover(),
           client.listAgents(),
+          client.getTeam().catch(() => [] as TeamMember[]),
         ]);
         if (!stopped) {
           const rows = discovery.channels.filter(
@@ -556,6 +564,7 @@ export default function App() {
           setSessions(rows);
           setSessionsByProject((current) => ({ ...current, [key]: rows }));
           setAgents(members);
+          setTeamMembers(team);
           setSession((current) =>
             rows.some((c) => channelName(c) === current)
               ? current
@@ -982,12 +991,29 @@ export default function App() {
     return sentOk;
   };
   useEffect(() => {
-    if (view === "chat" && pendingReference.current) {
+    if (view !== "chat") return;
+    if (pendingReference.current) {
       const name = pendingReference.current;
       pendingReference.current = "";
       requestAnimationFrame(() => composerRef.current?.appendReference(name));
     }
+    if (pendingMention.current) {
+      const agentName = pendingMention.current;
+      pendingMention.current = "";
+      requestAnimationFrame(() => composerRef.current?.appendMention(agentName));
+    }
   }, [view]);
+  const mentionAgentFromRoster = useCallback(
+    (agentName: string) => {
+      if (view === "chat") {
+        composerRef.current?.appendMention(agentName);
+      } else {
+        pendingMention.current = agentName;
+        setView("chat");
+      }
+    },
+    [view],
+  );
   const activeSession = sessions.find((s) => channelName(s) === session);
   const available = agentsForProject(agents, {
     remote: !!project?.endpoint,
@@ -1059,6 +1085,7 @@ export default function App() {
           : null;
       const displayName =
         (relPath || link.path).split("/").pop() || relPath || link.path;
+      setInspectorTab(relPath !== null ? "files" : "artifacts");
       setArtifactsOpen(true);
       setPreviewSafe({
         name: displayName,
@@ -1262,6 +1289,7 @@ export default function App() {
     if (!file.fileId) { openDocument(file.filename); return; }
     const request = ++documentRequest.current;
     const owner = project;
+    setInspectorTab("artifacts");
     setArtifactsOpen(true);
     setPreviewSafe({ name: file.filename, text: t("正在加载文档…"), source: t("项目文件存储"), tab: "artifacts", fileId: file.fileId, revision: request });
     void run(async () => {
@@ -1865,13 +1893,45 @@ export default function App() {
             )}
           </div>
           <div className="header-actions">
-            {view === "chat" && project?.directory && (
-              <span className="participant-label">
-                {activeSession?.participants
-                  .map(selectedLabel)
-                  .map((n) => `@${n}`)
-                  .join("  ")}
-              </span>
+            {project && (
+              <button
+                type="button"
+                className="roster-pill"
+                aria-pressed={
+                  (artifactsOpen || !!preview) && inspectorTab === "members"
+                }
+                title={t("成员 {0} · 智能体 {1}", {
+                  "0": teamMembers.length,
+                  "1": available.length,
+                })}
+                aria-label={t("查看项目成员与智能体（成员 {0}，智能体 {1}）", {
+                  "0": teamMembers.length,
+                  "1": available.length,
+                })}
+                onClick={() => {
+                  const openMembers =
+                    (artifactsOpen || !!preview) && inspectorTab === "members";
+                  if (openMembers) {
+                    setArtifactsOpen(false);
+                    setPreviewSafe(null);
+                  } else {
+                    setInspectorTab("members");
+                    setArtifactsOpen(true);
+                  }
+                }}
+              >
+                <span className="roster-pill-item">
+                  <Users size={13} />
+                  <span>{teamMembers.length}</span>
+                </span>
+                <span className="roster-pill-sep" aria-hidden="true">
+                  ·
+                </span>
+                <span className="roster-pill-item">
+                  <Bot size={13} />
+                  <span>{available.length}</span>
+                </span>
+              </button>
             )}
             {!project?.directory && !project?.endpoint ? (
               <button
@@ -1903,11 +1963,11 @@ export default function App() {
               </>
             )}
             <IconButton
-              title={t("产物预览")}
+              title={t("右侧信息栏")}
               onClick={() => {
                 const open = artifactsOpen || !!preview;
                 setArtifactsOpen(!open);
-                if (open) setPreview(null);
+                if (open) setPreviewSafe(null);
               }}
             >
               <PanelRight />
@@ -2318,7 +2378,34 @@ export default function App() {
           {(artifactsOpen || preview) && (
             <div className="artifact-pane">
               <PanelResizeHandle side="left" label={t("调整产物栏宽度")} value={panels.artifacts} min={panels.artifactsMin} max={panels.artifactsMax} onChange={artifacts => setPreferredPanels(current => ({ ...current, artifacts }))} onReset={() => setPreferredPanels(current => ({ ...current, artifacts: DEFAULT_PANELS.artifacts }))} />
-            <ArtifactPanel artifacts={artifacts} preview={preview} project={project} messages={messages} session={session} onOpen={openArtifact} onPreview={setPreviewSafe} onDismissPreview={() => { setArtifactsOpen(true); setPreviewSafe(null); ++documentRequest.current; }} onClose={() => { setArtifactsOpen(false); setPreviewSafe(null); ++documentRequest.current; }} />
+            <ArtifactPanel
+              artifacts={artifacts}
+              preview={preview}
+              project={project}
+              messages={messages}
+              session={session}
+              activeTab={inspectorTab}
+              onTabChange={setInspectorTab}
+              members={teamMembers}
+              agents={available}
+              selfEmail={selfEmail}
+              selfName={selfName}
+              onMentionAgent={mentionAgentFromRoster}
+              onOpenAgents={() => setOverlay("agents")}
+              onInvite={() => setOverlay("settings")}
+              onOpen={openArtifact}
+              onPreview={setPreviewSafe}
+              onDismissPreview={() => {
+                setArtifactsOpen(true);
+                setPreviewSafe(null);
+                ++documentRequest.current;
+              }}
+              onClose={() => {
+                setArtifactsOpen(false);
+                setPreviewSafe(null);
+                ++documentRequest.current;
+              }}
+            />
             </div>
           )}
         </div>

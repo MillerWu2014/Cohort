@@ -2768,6 +2768,8 @@ def create_invite(
         note=(body.note or "").strip() or None,
     )
     db.add(invite)
+    from app.services.local_members import share_local_project_agents
+    share_local_project_agents(db, workspace)
     db.commit()
 
     email_sent = False
