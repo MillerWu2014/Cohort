@@ -870,4 +870,30 @@ export const english: Record<string, string> = {
   紧凑: "Compact",
   标准: "Default",
   舒适: "Comfortable",
+  管理智能体: "Manage Agents",
+  "接入本机 CLI 智能体或配置云端 API Key，立即可开始对话。":
+    "Connect a local CLI agent or configure a cloud API key to start chatting right away.",
+  "接入你的第一个智能体，开始协作": "Add your first agent to start collaborating",
+  "选择一个本机 CLI 智能体或配置云端模型 API Key，即可在自由对话或项目中 @ 点名协作。":
+    "Pick a local CLI agent or add a cloud model API key to @mention and collaborate in chats or projects.",
+  "检测到 {0} 个已安装": "{0} installed on this device",
+  支持一键安装: "One-click install",
+  "接入本机 CLI 智能体": "Connect Local CLI Agents",
+  "支持 Claude Code、Codex、Gemini CLI、Cursor 等 27 款本机工具，自动检测环境并支持一键安装。":
+    "Supports 27 local CLIs including Claude Code, Codex, Gemini CLI, and Cursor with auto-detection and install.",
+  "接入本机智能体 →": "Connect local agent →",
+  零安装即用: "No install needed",
+  "使用云端 API Key": "Use Cloud API Key",
+  "直接填入 OpenAI、Anthropic、DeepSeek、OpenRouter 等模型 API Key，无需安装本机 CLI。":
+    "Enter an API key for OpenAI, Anthropic, DeepSeek, or OpenRouter without installing any local CLI.",
+  "配置云端 API Key →": "Configure cloud API key →",
+  添加智能体: "Add Agent",
+  未接入: "Not connected",
+  "智能体 · {0} 在线": "Agents · {0} online",
+  "连接器未运行 · {0} 智能体": "Connector stopped · {0} agents",
+  "尚未接入智能体，当前发送的消息暂无人回复":
+    "No agents connected yet — messages sent here won't get a reply.",
+  "立即添加 →": "Add now →",
+  "请先添加至少一个智能体，再输入消息…":
+    "Add at least one agent before sending a message…",
 };

@@ -28,6 +28,7 @@ import {
 } from "./api";
 import type { CloudAgentConfig, WorkspaceAgent } from "../lib/types";
 import type { Client, Run } from "./model";
+import type { AgentsDrawerTab } from "./onboarding";
 import { runtimeModeSummary, type RuntimeStatus } from "./runtime";
 import { IconButton, Toggle, Modal } from "./components";
 import {
@@ -297,6 +298,7 @@ function ProjectIdentity({
 export function AgentsDrawer({
   project,
   client,
+  initialTab = "local",
   busy,
   run,
   onClose,
@@ -307,6 +309,7 @@ export function AgentsDrawer({
 }: {
   project?: Project;
   client: Client | null;
+  initialTab?: AgentsDrawerTab;
   busy: boolean;
   run: Run;
   onClose: () => void;
@@ -316,8 +319,11 @@ export function AgentsDrawer({
   onConvert: () => void;
 }) {
   const { t } = useI18n();
-  const [tab, setTab] = useState("local"),
+  const [tab, setTab] = useState<AgentsDrawerTab>(initialTab),
     [cloud, setCloud] = useState<CloudAgentConfig[]>([]);
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
   const [provider, setProvider] = useState("openai"),
     [model, setModel] = useState(""),
     [key, setKey] = useState(""),
@@ -328,10 +334,15 @@ export function AgentsDrawer({
   useEffect(() => {
     void run(refresh);
   }, [refresh]);
+  const isProject = !!project?.directory || !!project?.endpoint;
   return (
     <Modal
-      title={t("项目配置")}
-      subtitle={t("查看并修改名称、工作目录和已接入的智能体。")}
+      title={isProject ? t("项目配置") : t("管理智能体")}
+      subtitle={
+        isProject
+          ? t("查看并修改名称、工作目录和已接入的智能体。")
+          : t("接入本机 CLI 智能体或配置云端 API Key，立即可开始对话。")
+      }
       drawer
       onClose={onClose}
     >

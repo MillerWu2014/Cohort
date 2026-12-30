@@ -8,6 +8,7 @@ import {
   type ClipboardEvent,
 } from "react";
 import {
+  AlertCircle,
   ArrowUp,
   AtSign,
   CornerDownLeft,
@@ -94,6 +95,7 @@ export const Composer = forwardRef<
     session: string;
     available: WorkspaceAgent[];
     mentionAgents: MentionAgent[];
+    showNoAgentGuard?: boolean;
     busy: boolean;
     apiOnline: boolean;
     run: Run;
@@ -112,6 +114,7 @@ export const Composer = forwardRef<
     session,
     available,
     mentionAgents,
+    showNoAgentGuard = false,
     busy,
     apiOnline,
     run,
@@ -408,6 +411,21 @@ export const Composer = forwardRef<
 
   return (
     <div className="composer-area">
+      {showNoAgentGuard && (
+        <div className="composer-agent-guard" role="status">
+          <span className="composer-agent-guard-copy">
+            <AlertCircle size={14} />
+            <span>{t("尚未接入智能体，当前发送的消息暂无人回复")}</span>
+          </span>
+          <button
+            type="button"
+            className="composer-agent-guard-cta"
+            onClick={onOpenAgents}
+          >
+            {t("立即添加 →")}
+          </button>
+        </div>
+      )}
       <div
         className="composer"
         onDragOver={(e) => {
@@ -626,7 +644,11 @@ export const Composer = forwardRef<
           <textarea
             ref={input}
             aria-label={t("消息")}
-            placeholder={t("发送消息，输入 @ 点名智能体…")}
+            placeholder={
+              showNoAgentGuard
+                ? t("请先添加至少一个智能体，再输入消息…")
+                : t("发送消息，输入 @ 点名智能体…")
+            }
             value={draft}
             disabled={!project}
             onPaste={handlePaste}
@@ -717,25 +739,36 @@ export const Composer = forwardRef<
         </div>
         <div className="composer-toolbar">
           <div>
-            <button
-              onClick={() => {
-                const el = input.current;
-                const pos = el?.selectionStart ?? caret;
-                const endPos = el?.selectionEnd ?? pos;
-                const next = draft.slice(0, pos) + "@" + draft.slice(endPos);
-                const nextCaret = pos + 1;
-                setDraft(next);
-                setCaret(nextCaret);
-                setMentionHidden(false);
-                requestAnimationFrame(() => {
-                  el?.focus();
-                  el?.setSelectionRange(nextCaret, nextCaret);
-                });
-              }}
-            >
-              <AtSign size={16} />
-              <span>{t("点名智能体")}</span>
-            </button>
+            {showNoAgentGuard ? (
+              <button
+                type="button"
+                className="composer-add-agent-btn"
+                onClick={onOpenAgents}
+              >
+                <Plus size={15} />
+                <span>{t("添加智能体")}</span>
+              </button>
+            ) : (
+              <button
+                onClick={() => {
+                  const el = input.current;
+                  const pos = el?.selectionStart ?? caret;
+                  const endPos = el?.selectionEnd ?? pos;
+                  const next = draft.slice(0, pos) + "@" + draft.slice(endPos);
+                  const nextCaret = pos + 1;
+                  setDraft(next);
+                  setCaret(nextCaret);
+                  setMentionHidden(false);
+                  requestAnimationFrame(() => {
+                    el?.focus();
+                    el?.setSelectionRange(nextCaret, nextCaret);
+                  });
+                }}
+              >
+                <AtSign size={16} />
+                <span>{t("点名智能体")}</span>
+              </button>
+            )}
             <button
               onClick={() => upload.current?.click()}
               disabled={!client || busy}

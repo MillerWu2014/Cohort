@@ -27,6 +27,12 @@ import {
   saveAppearanceSettings,
   type AppearanceSettings,
 } from "./themes";
+import {
+  detectedLocalAgents,
+  shouldShowAgentOnboarding,
+  shouldShowComposerAgentGuard,
+  type AgentsDrawerTab,
+} from "./onboarding";
 import { useI18n } from "./i18n";
 import { eventToMessage, type ONMEvent } from "../lib/types";
 import {
@@ -46,6 +52,7 @@ import {
   Folder,
   FolderOpen,
   Globe,
+  KeyRound,
   Link2,
   Lock,
   PanelRight,
@@ -54,6 +61,7 @@ import {
   Settings2,
   Share2,
   SlidersHorizontal,
+  Terminal,
   Trash2,
   Users,
   X,
@@ -190,6 +198,12 @@ async function fillTraces(
 export default function App() {
   const { t } = useI18n();
   const [joinUrl, setJoinUrl] = useState("");
+  const [agentsDrawerTab, setAgentsDrawerTab] =
+    useState<AgentsDrawerTab>("local");
+  const openAgentsDrawer = useCallback((tab: AgentsDrawerTab = "local") => {
+    setAgentsDrawerTab(tab);
+    setOverlay("agents");
+  }, []);
   const [sending, setSending] = useState(false);
   const [projects, setProjects] = useState<Project[]>([]);
   const [activeSlug, setActiveSlug] = useState<string>(() =>
@@ -1998,19 +2012,45 @@ export default function App() {
           </>
         )}
         <div className="sidebar-bottom">
-          <button
-            className="connection-pill"
-            onClick={() => setOverlay("agents")}
-          >
-            <span className={`status-dot ${device?.running ? "online" : ""}`} />
-            <span>
-              {device?.running
-                ? t("本机已连接 · {0} 智能体", { "0": agentCount })
-                : nativeAvailable()
-                  ? t("本机连接器未运行")
-                  : t("浏览器预览 · 无原生连接")}
-            </span>
-          </button>
+          {(() => {
+            const needsAgent =
+              nativeAvailable() && !loading && agentCount === 0 && !project?.endpoint;
+            return (
+              <button
+                type="button"
+                className={
+                  needsAgent
+                    ? "connection-pill needs-agent"
+                    : "connection-pill"
+                }
+                onClick={() => openAgentsDrawer("local")}
+              >
+                <span className="connection-pill-lead">
+                  <span
+                    className={`status-dot ${device?.running ? "online" : ""}`}
+                  />
+                  <span>
+                    {needsAgent ? (
+                      <>
+                        <strong>{t("智能体")}</strong> · {t("未接入")}
+                      </>
+                    ) : device?.running ? (
+                      t("智能体 · {0} 在线", { "0": agentCount })
+                    ) : nativeAvailable() ? (
+                      agentCount > 0
+                        ? t("连接器未运行 · {0} 智能体", { "0": agentCount })
+                        : t("本机连接器未运行")
+                    ) : (
+                      t("浏览器预览 · 无原生连接")
+                    )}
+                  </span>
+                </span>
+                {needsAgent && (
+                  <span className="connection-pill-add">+ {t("添加")}</span>
+                )}
+              </button>
+            );
+          })()}
           <IconButton
             title={t("应用设置")}
             onClick={() => setOverlay("settings")}
@@ -2093,46 +2133,61 @@ export default function App() {
               })()}
           </div>
           <div className="header-actions">
-            {project && (
-              <button
-                type="button"
-                className="roster-pill"
-                aria-pressed={
-                  (artifactsOpen || !!preview) && inspectorTab === "members"
-                }
-                title={t("成员 {0} · 智能体 {1}", {
-                  "0": teamMembers.length,
-                  "1": available.length,
-                })}
-                aria-label={t("查看项目成员与智能体（成员 {0}，智能体 {1}）", {
-                  "0": teamMembers.length,
-                  "1": available.length,
-                })}
-                onClick={() => {
-                  const openMembers =
-                    (artifactsOpen || !!preview) && inspectorTab === "members";
-                  if (openMembers) {
-                    setArtifactsOpen(false);
-                    setPreviewSafe(null);
-                  } else {
-                    setInspectorTab("members");
-                    setArtifactsOpen(true);
+            {project &&
+              (shouldShowAgentOnboarding({
+                loading,
+                apiOnline,
+                availableCount: available.length,
+                project,
+              }) ? (
+                <button
+                  type="button"
+                  className="header-add-agent-pill"
+                  onClick={() => openAgentsDrawer("local")}
+                >
+                  <Plus size={13} />
+                  <span>{t("添加智能体")}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="roster-pill"
+                  aria-pressed={
+                    (artifactsOpen || !!preview) && inspectorTab === "members"
                   }
-                }}
-              >
-                <span className="roster-pill-item">
-                  <Users size={13} />
-                  <span>{teamMembers.length}</span>
-                </span>
-                <span className="roster-pill-sep" aria-hidden="true">
-                  ·
-                </span>
-                <span className="roster-pill-item">
-                  <Bot size={13} />
-                  <span>{available.length}</span>
-                </span>
-              </button>
-            )}
+                  title={t("成员 {0} · 智能体 {1}", {
+                    "0": teamMembers.length,
+                    "1": available.length,
+                  })}
+                  aria-label={t("查看项目成员与智能体（成员 {0}，智能体 {1}）", {
+                    "0": teamMembers.length,
+                    "1": available.length,
+                  })}
+                  onClick={() => {
+                    const openMembers =
+                      (artifactsOpen || !!preview) && inspectorTab === "members";
+                    if (openMembers) {
+                      setArtifactsOpen(false);
+                      setPreviewSafe(null);
+                    } else {
+                      setInspectorTab("members");
+                      setArtifactsOpen(true);
+                    }
+                  }}
+                >
+                  <span className="roster-pill-item">
+                    <Users size={13} />
+                    <span>{teamMembers.length}</span>
+                  </span>
+                  <span className="roster-pill-sep" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="roster-pill-item">
+                    <Bot size={13} />
+                    <span>{available.length}</span>
+                  </span>
+                </button>
+              ))}
             {!project?.directory && !project?.endpoint ? (
               <button
                 className="subtle-button"
@@ -2359,31 +2414,138 @@ export default function App() {
                     }}
                   >
                   <div className="message-stream">
-                    {!messages.length && (
-                      <Empty
-                        icon={<BrandMark size={36} />}
-                        title={
-                          loading
-                            ? t("正在打开工作台")
-                            : project?.directory
-                              ? t("从这里，开始协作。")
-                              : t("想一起解决什么？")
-                        }
-                        description={
-                          project?.directory
-                            ? t("点名一个智能体，围绕当前项目展开工作。")
-                            : t("直接开始对话，或绑定目录将它转为项目。")
-                        }
-                      >
-                        <button
-                          className="subtle-button"
-                          onClick={() => setOverlay("agents")}
+                    {!messages.length &&
+                      (shouldShowAgentOnboarding({
+                        loading,
+                        apiOnline,
+                        availableCount: available.length,
+                        project,
+                      }) ? (
+                        (() => {
+                          const detected = detectedLocalAgents(device);
+                          const localPreviewTags =
+                            detected.labels.length > 0
+                              ? detected.labels
+                              : ["Claude Code", "Codex", "Gemini CLI"];
+                          return (
+                            <div className="agent-onboarding">
+                              <BrandMark size={40} />
+                              <div className="agent-onboarding-head">
+                                <h2>{t("接入你的第一个智能体，开始协作")}</h2>
+                                <p>
+                                  {t(
+                                    "选择一个本机 CLI 智能体或配置云端模型 API Key，即可在自由对话或项目中 @ 点名协作。",
+                                  )}
+                                </p>
+                              </div>
+                              <div className="onboarding-path-grid">
+                                <button
+                                  type="button"
+                                  className={
+                                    detected.count > 0
+                                      ? "onboarding-path-card highlight"
+                                      : "onboarding-path-card"
+                                  }
+                                  onClick={() => openAgentsDrawer("local")}
+                                >
+                                  <div className="onboarding-path-top">
+                                    <span className="onboarding-path-icon">
+                                      <Terminal size={16} />
+                                    </span>
+                                    <span
+                                      className={
+                                        detected.count > 0
+                                          ? "onboarding-badge detected"
+                                          : "onboarding-badge"
+                                      }
+                                    >
+                                      {detected.count > 0
+                                        ? t("检测到 {0} 个已安装", {
+                                            "0": detected.count,
+                                          })
+                                        : t("支持一键安装")}
+                                    </span>
+                                  </div>
+                                  <h3>{t("接入本机 CLI 智能体")}</h3>
+                                  <p>
+                                    {t(
+                                      "支持 Claude Code、Codex、Gemini CLI、Cursor 等 27 款本机工具，自动检测环境并支持一键安装。",
+                                    )}
+                                  </p>
+                                  <div className="onboarding-mini-tags">
+                                    {localPreviewTags.map((label) => (
+                                      <span key={label}>{label}</span>
+                                    ))}
+                                  </div>
+                                  <span className="onboarding-path-cta">
+                                    {t("接入本机智能体 →")}
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  className="onboarding-path-card"
+                                  onClick={() => openAgentsDrawer("cloud")}
+                                >
+                                  <div className="onboarding-path-top">
+                                    <span className="onboarding-path-icon">
+                                      <KeyRound size={16} />
+                                    </span>
+                                    <span className="onboarding-badge">
+                                      {t("零安装即用")}
+                                    </span>
+                                  </div>
+                                  <h3>{t("使用云端 API Key")}</h3>
+                                  <p>
+                                    {t(
+                                      "直接填入 OpenAI、Anthropic、DeepSeek、OpenRouter 等模型 API Key，无需安装本机 CLI。",
+                                    )}
+                                  </p>
+                                  <div className="onboarding-mini-tags">
+                                    <span>OpenAI</span>
+                                    <span>Anthropic</span>
+                                    <span>DeepSeek</span>
+                                  </div>
+                                  <span className="onboarding-path-cta">
+                                    {t("配置云端 API Key →")}
+                                  </span>
+                                </button>
+                              </div>
+                              <button
+                                type="button"
+                                className="primary-button onboarding-primary-cta"
+                                onClick={() => openAgentsDrawer("local")}
+                              >
+                                <Plus size={15} />
+                                <span>{t("添加智能体")}</span>
+                              </button>
+                            </div>
+                          );
+                        })()
+                      ) : (
+                        <Empty
+                          icon={<BrandMark size={36} />}
+                          title={
+                            loading
+                              ? t("正在打开工作台")
+                              : project?.directory
+                                ? t("从这里，开始协作。")
+                                : t("想一起解决什么？")
+                          }
+                          description={
+                            project?.directory
+                              ? t("点名一个智能体，围绕当前项目展开工作。")
+                              : t("直接开始对话，或绑定目录将它转为项目。")
+                          }
                         >
-                          <AtSign size={15} />
-                          {" " + t("连接智能体") + " "}
-                        </button>
-                      </Empty>
-                    )}
+                          <button
+                            className="subtle-button"
+                            onClick={() => openAgentsDrawer("local")}
+                          >
+                            <AtSign size={15} />
+                            {" " + t("连接智能体") + " "}
+                          </button>
+                        </Empty>
+                      ))}
                     {hasEarlier && (
                       <button
                         className="history-button"
@@ -2730,11 +2892,17 @@ export default function App() {
                   session={session}
                   available={available}
                   mentionAgents={mentionAgents}
+                  showNoAgentGuard={shouldShowComposerAgentGuard({
+                    loading,
+                    apiOnline,
+                    availableCount: available.length,
+                    project,
+                  })}
                   busy={busy}
                   apiOnline={apiOnline}
                   run={run}
                   onSend={send}
-                  onOpenAgents={() => setOverlay("agents")}
+                  onOpenAgents={() => openAgentsDrawer("local")}
                   onPreview={setPreviewSafe}
                   onStartPlan={
                     project?.directory
@@ -2867,6 +3035,7 @@ export default function App() {
         <AgentsDrawer
           project={project}
           client={client}
+          initialTab={agentsDrawerTab}
           busy={busy}
           run={run}
           onClose={close}
