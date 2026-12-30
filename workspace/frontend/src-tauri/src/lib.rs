@@ -35,6 +35,39 @@ fn home() -> PathBuf {
         .map(PathBuf::from)
         .expect("User home directory is required")
 }
+#[cfg_attr(not(windows), allow(dead_code))]
+fn strip_windows_verbatim_str(raw: &str) -> Option<String> {
+    if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
+        if !rest.is_empty() {
+            return Some(format!(r"\\{rest}"));
+        }
+    }
+    if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        let bytes = rest.as_bytes();
+        // Strip \\?\ for standard drive paths (e.g. D:\...) under MAX_PATH so
+        // Node.js v22, Python, and Windows Explorer do not choke on verbatim paths.
+        if bytes.len() >= 3
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && (bytes[2] == b'\\' || bytes[2] == b'/')
+            && rest.len() < 248
+        {
+            return Some(rest.to_string());
+        }
+    }
+    None
+}
+pub(crate) fn simplify_windows_path(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        if let Some(raw) = path.to_str() {
+            if let Some(stripped) = strip_windows_verbatim_str(raw) {
+                return PathBuf::from(stripped);
+            }
+        }
+    }
+    path
+}
 fn source(app: &tauri::AppHandle, name: &str) -> Result<PathBuf, String> {
     if cfg!(debug_assertions) {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -44,14 +77,15 @@ fn source(app: &tauri::AppHandle, name: &str) -> Result<PathBuf, String> {
             _ => root.join(name),
         };
         if path.exists() {
-            return Ok(path);
+            return Ok(simplify_windows_path(path));
         }
     }
-    let path = app
-        .path()
-        .resource_dir()
-        .map_err(|e| e.to_string())?
-        .join(name);
+    let path = simplify_windows_path(
+        app.path()
+            .resource_dir()
+            .map_err(|e| e.to_string())?
+            .join(name),
+    );
     if path.exists() {
         Ok(path)
     } else {
@@ -77,10 +111,10 @@ fn bundled_runtime_root(app: &tauri::AppHandle) -> Option<PathBuf> {
     if cfg!(debug_assertions) {
         let local = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("bundled-runtime");
         if local.exists() {
-            return Some(local);
+            return Some(simplify_windows_path(local));
         }
     }
-    let dir = app.path().resource_dir().ok()?.join("runtime");
+    let dir = simplify_windows_path(app.path().resource_dir().ok()?.join("runtime"));
     dir.exists().then_some(dir)
 }
 fn bundled_python(app: &tauri::AppHandle) -> Option<PathBuf> {
@@ -1241,7 +1275,7 @@ fn checked_path(root: &str, relative: &str) -> Result<PathBuf, String> {
     if !path.starts_with(&root) {
         return Err("无法访问项目目录之外的文件".into());
     }
-    Ok(path)
+    Ok(simplify_windows_path(path))
 }
 #[derive(Serialize)]
 struct FileEntry {
@@ -1256,7 +1290,7 @@ fn resolve_directory(path: String) -> Result<String, String> {
     if !Path::new(&path).is_absolute() {
         return Err("请选择绝对目录".into());
     }
-    let path = fs::canonicalize(path).map_err(|e| e.to_string())?;
+    let path = simplify_windows_path(fs::canonicalize(path).map_err(|e| e.to_string())?);
     if !path.is_dir() {
         return Err("工作路径必须是目录".into());
     }
@@ -1266,6 +1300,7 @@ fn resolve_directory(path: String) -> Result<String, String> {
 fn list_files(root: String, relative: String) -> Result<Vec<FileEntry>, String> {
     let path = checked_path(&root, &relative)?;
     let canonical_root = fs::canonicalize(root).map_err(|e| e.to_string())?;
+    let display_root = simplify_windows_path(canonical_root.clone());
     let mut rows = Vec::new();
     for entry in fs::read_dir(path).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
@@ -1278,7 +1313,7 @@ fn list_files(root: String, relative: String) -> Result<Vec<FileEntry>, String> 
             name: entry.file_name().to_string_lossy().into_owned(),
             path: entry
                 .path()
-                .strip_prefix(&canonical_root)
+                .strip_prefix(&display_root)
                 .map_err(|e| e.to_string())?
                 .to_string_lossy()
                 .replace('\\', "/"),
@@ -1652,5 +1687,27 @@ d=sqlite3.connect(dst); assert d.execute('select body from messages').fetchone()
         assert!(validate_https_url("javascript:alert(1)").is_err());
         assert!(validate_https_url("https://github.com/a b").is_err());
         assert!(validate_https_url("").is_err());
+    }
+    #[test]
+    fn strips_windows_verbatim_prefix_for_drive_and_unc_paths() {
+        assert_eq!(
+            strip_windows_verbatim_str(
+                r"\\?\D:\Program Files\AgentTeams\agent-connector\src\desktop-bridge.cjs"
+            )
+            .as_deref(),
+            Some(r"D:\Program Files\AgentTeams\agent-connector\src\desktop-bridge.cjs")
+        );
+        assert_eq!(
+            strip_windows_verbatim_str(r"\\?\UNC\server\share\project\file.txt").as_deref(),
+            Some(r"\\server\share\project\file.txt")
+        );
+        assert_eq!(
+            strip_windows_verbatim_str(r"\\?\Volume{01234567-89ab-cdef}\foo"),
+            None
+        );
+        assert_eq!(strip_windows_verbatim_str(r"D:\normal\path"), None);
+        assert_eq!(strip_windows_verbatim_str("/Users/miller/project"), None);
+        let too_long = format!(r"\\?\D:\{}", "a".repeat(250));
+        assert_eq!(strip_windows_verbatim_str(&too_long), None);
     }
 }
