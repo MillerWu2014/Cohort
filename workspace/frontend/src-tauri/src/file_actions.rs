@@ -9,7 +9,9 @@ fn existing(path: &str) -> Result<PathBuf, String> {
     if !Path::new(path).is_absolute() {
         return Err("Expected an absolute file path".into());
     }
-    fs::canonicalize(path).map_err(|e| e.to_string())
+    fs::canonicalize(path)
+        .map(super::simplify_windows_path)
+        .map_err(|e| e.to_string())
 }
 #[tauri::command]
 pub fn file_path(
@@ -296,7 +298,9 @@ mod tests {
         .unwrap();
         assert_eq!(
             PathBuf::from(resolved),
-            fs::canonicalize(root.join("a b 中文.md")).unwrap()
+            super::super::simplify_windows_path(
+                fs::canonicalize(root.join("a b 中文.md")).unwrap()
+            )
         );
         assert!(file_path(
             Some(root.to_string_lossy().into_owned()),

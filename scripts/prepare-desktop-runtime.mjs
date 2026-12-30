@@ -215,6 +215,37 @@ function removeTree(p) {
   fs.rmSync(p, { recursive: true, force: true });
 }
 
+export function removeEntry(entryPath) {
+  let stat;
+  try {
+    stat = fs.lstatSync(entryPath);
+  } catch (err) {
+    if (err && err.code === "ENOENT") return;
+    throw err;
+  }
+  if (stat.isSymbolicLink() || stat.isFile()) {
+    try {
+      fs.unlinkSync(entryPath);
+      return;
+    } catch {
+      // On Windows NTFS directory junctions, unlinkSync may fail; fall back to rmSync.
+    }
+  }
+  fs.rmSync(entryPath, { recursive: true, force: true });
+}
+
+export function removeMinorVersionLinks(pyCacheDir, uvPython) {
+  if (!fs.existsSync(pyCacheDir)) return [];
+  const removed = [];
+  for (const entry of fs.readdirSync(pyCacheDir)) {
+    if (entry === uvPython || /^cpython-\d+\.\d+-/.test(entry)) {
+      removeEntry(path.join(pyCacheDir, entry));
+      removed.push(entry);
+    }
+  }
+  return removed;
+}
+
 function cleanStagedRuntime() {
   fs.mkdirSync(RUNTIME_DIR, { recursive: true });
   for (const entry of fs.readdirSync(RUNTIME_DIR)) {
@@ -356,15 +387,33 @@ function preparePython(spec, cache, uv) {
   const pyCacheDir = path.join(cache, "python");
   fs.mkdirSync(pyCacheDir, { recursive: true });
 
+  // Clean stale minor-version links (e.g. cpython-3.13-windows-x86_64-none)
+  // before invoking uv: on Windows, actions/cache tar restores NTFS junctions
+  // as non-directory entries, causing uv to fail with os error 267.
+  removeMinorVersionLinks(pyCacheDir, spec.uvPython);
+
   console.log(`[runtime] Installing standalone Python (${spec.uvPython})`);
-  run(uv, [
+  const installArgs = [
     "python",
     "install",
     "--install-dir",
     pyCacheDir,
     "--no-bin",
     spec.uvPython,
-  ]);
+  ];
+  const installRes = spawnSync(uv, installArgs, { stdio: "inherit" });
+  if (installRes.status !== 0) {
+    console.warn(
+      `[runtime] uv python install failed (${installRes.status}); clearing cached Python directory and retrying once…`,
+    );
+    removeTree(pyCacheDir);
+    fs.mkdirSync(pyCacheDir, { recursive: true });
+    run(uv, installArgs);
+  }
+
+  // Drop minor-version links after installation so CI caches never archive
+  // NTFS junctions that break on subsequent Windows runs.
+  removeMinorVersionLinks(pyCacheDir, spec.uvPython);
 
   const installedDirs = fs
     .readdirSync(pyCacheDir, { withFileTypes: true })
@@ -569,4 +618,9 @@ function main() {
   smokeCheck(opts.target, spec);
 }
 
-main();
+const isMain =
+  process.argv[1] &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  main();
+}
