@@ -804,7 +804,7 @@ if not os.path.exists(dst):
 "#;
 const API_PORT: &str = "18766";
 const API_ORIGIN: &str = "http://127.0.0.1:18766";
-const APP_SCHEME: &str = "agentteams-v2";
+const APP_SCHEME: &str = "cohort-v2";
 const TEAMS_DIR_NAME: &str = ".teams-v2";
 
 fn teams_root() -> PathBuf {
@@ -1196,7 +1196,7 @@ async fn connector_login(app: tauri::AppHandle, payload: Value) -> Result<(), St
                 }
             }
             script.push_str(&format!(
-                "{} {}\nprintf '\\n授权流程结束，请返回 AgentTeams V2 重新检测。\\n'\nrm -- {}\n",
+                "{} {}\nprintf '\\n授权流程结束，请返回 Cohort V2 重新检测。\\n'\nrm -- {}\n",
                 shell_quote(executable),
                 args.iter()
                     .map(|a| shell_quote(a))
@@ -1250,7 +1250,7 @@ async fn connector_login(app: tauri::AppHandle, payload: Value) -> Result<(), St
                 }
             }
             script.push_str(&format!(
-                "& {} {}\nRead-Host '完成后返回 AgentTeams V2 重新检测'\n",
+                "& {} {}\nRead-Host '完成后返回 Cohort V2 重新检测'\n",
                 quote(executable),
                 args.iter().map(|a| quote(a)).collect::<Vec<_>>().join(" ")
             ));
@@ -1371,9 +1371,9 @@ fn tray_menu(
         app,
         "show",
         if zh {
-            "打开 AgentTeams V2"
+            "打开 Cohort V2"
         } else {
-            "Open AgentTeams V2"
+            "Open Cohort V2"
         },
         true,
         None::<&str>,
@@ -1526,7 +1526,7 @@ pub fn run() {
             } else {
                 tray.icon(icon)
             };
-            tray.tooltip("AgentTeams V2")
+            tray.tooltip("Cohort V2")
                 .menu(&menu)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "quit" => app.exit(0),
@@ -1567,7 +1567,7 @@ pub fn run() {
             }
         })
         .build(tauri::generate_context!())
-        .expect("Unable to build AgentTeams V2")
+        .expect("Unable to build Cohort V2")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 cleanup(&app.state::<Runtime>());

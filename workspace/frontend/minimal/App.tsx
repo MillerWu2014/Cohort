@@ -360,7 +360,7 @@ export default function App() {
       cancelled = false;
     const receive = (urls: string[]) => {
       const value = urls.find((url) =>
-        /^(agentteams-v2|agentteams|openagents):\/\/join(?:\?|$)/i.test(url),
+        /^(cohort-v2|cohort|agentteams-v2|agentteams|openagents):\/\/join(?:\?|$)/i.test(url),
       );
       if (value && !cancelled) {
         setJoinUrl(value);

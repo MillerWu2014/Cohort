@@ -5,7 +5,7 @@ export function BrandMark({ size = 24 }: { size?: number }) {
       <img
         className="brand-light"
         src="./logo-color.png"
-        alt="AgentTeams"
+        alt="Cohort"
         width={size}
         height={size}
         draggable={false}
@@ -13,7 +13,7 @@ export function BrandMark({ size = 24 }: { size?: number }) {
       <img
         className="brand-dark"
         src="./logo-color-dark.png"
-        alt="AgentTeams"
+        alt="Cohort"
         width={size}
         height={size}
         draggable={false}

@@ -74,7 +74,7 @@ export const LIGHT_THEMES: readonly ThemePreset[] = [
   {
     id: "default-light",
     tone: "light",
-    label: "AgentTeams 默认",
+    label: "Cohort 默认",
     description: "暖白极简",
     shikiTheme: "github-light",
     preview: {
@@ -137,7 +137,7 @@ export const DARK_THEMES: readonly ThemePreset[] = [
   {
     id: "default-dark",
     tone: "dark",
-    label: "AgentTeams 深色",
+    label: "Cohort 深色",
     description: "暖炭黑极简",
     shikiTheme: "github-dark",
     preview: {

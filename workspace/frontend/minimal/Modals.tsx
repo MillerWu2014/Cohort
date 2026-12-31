@@ -106,7 +106,7 @@ export function ProjectModal({
             maxLength={80}
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder={t("例如：openagents-diy")}
+            placeholder={t("例如：Cohort")}
           />
         </label>
         <label>
@@ -947,7 +947,7 @@ export function SettingsModal({
             </div>
           </div>
           <div className="setting-row">
-            <strong>{t("开机时启动 AgentTeams V2")}</strong>
+            <strong>{t("开机时启动 Cohort V2")}</strong>
             <Toggle
               label={t("开机自启")}
               checked={autostart}
@@ -1273,7 +1273,7 @@ export function JoinModal({
               setAutoDetected(false);
               setInfo(null);
             }}
-            placeholder="agentteams-v2://join?host=…"
+            placeholder="cohort-v2://join?host=…"
           />
           {autoDetected && (
             <small>{t("已从剪贴板自动识别邀请链接")}</small>

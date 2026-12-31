@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "AgentTeams V2",
+  "productName": "Cohort V2",
   "version": "1.1.19",
   "identifier": "com.openagents.local.v2",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "AgentTeams V2",
+        "title": "Cohort V2",
         "width": 1280,
         "height": 800,
         "minWidth": 760,
@@ -27,7 +27,7 @@
   "plugins": {
     "deep-link": {
       "desktop": {
-        "schemes": ["agentteams-v2"]
+        "schemes": ["cohort-v2", "agentteams-v2"]
       }
     }
   },
@@ -50,6 +50,13 @@
       "bundled-runtime/": "runtime/",
       "../minimal/vendor/affectui/LICENSE": "licenses/affectui-LICENSE.txt"
     },
-    "icon": ["icons/icon.png", "icons/icon.icns", "icons/icon.ico"]
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
   }
 }
