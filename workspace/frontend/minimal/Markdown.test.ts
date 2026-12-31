@@ -4,6 +4,7 @@ import { expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   href: "spec.md",
   anchor: null as unknown,
+  componentsList: [] as unknown[],
   menu: vi.fn(),
 }));
 vi.mock("react-markdown", () => ({
@@ -12,6 +13,7 @@ vi.mock("react-markdown", () => ({
   }: {
     components: { a: (props: unknown) => ReactElement };
   }) => {
+    state.componentsList.push(components);
     const anchor = components.a({ href: state.href, children: "Document" });
     state.anchor = anchor;
     return anchor;
@@ -79,4 +81,12 @@ it("leaves ordinary web-link menus alone", () => {
     state.anchor as ReactElement<{ onContextMenu: (event: MouseEvent) => void }>
   ).props.onContextMenu({} as MouseEvent);
   expect(state.menu).not.toHaveBeenCalled();
+});
+
+it("keeps a stable components map across renders so code blocks never remount and flicker", () => {
+  state.componentsList = [];
+  renderToStaticMarkup(createElement(Markdown, { content: "```sh\necho 1\n```" }));
+  renderToStaticMarkup(createElement(Markdown, { content: "```sh\necho 2\n```" }));
+  expect(state.componentsList).toHaveLength(2);
+  expect(state.componentsList[0]).toBe(state.componentsList[1]);
 });
