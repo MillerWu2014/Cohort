@@ -113,6 +113,51 @@ pub async fn copy_text(text: String) -> Result<(), String> {
         if output.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&output.stderr).into_owned()) }
     }).await.map_err(|e|e.to_string())?
 }
+#[tauri::command]
+pub async fn read_clipboard_text() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "macos")]
+        let mut command = {
+            let mut c = Command::new("/usr/bin/pbpaste");
+            c.env("LC_ALL", "en_US.UTF-8");
+            c
+        };
+        #[cfg(target_os = "windows")]
+        let mut command = {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x08000000;
+            let mut c = Command::new("powershell.exe");
+            c.creation_flags(CREATE_NO_WINDOW);
+            c.args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Get-Clipboard -Raw",
+            ]);
+            c
+        };
+        #[cfg(target_os = "linux")]
+        let mut command = if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+            let mut c = Command::new("wl-paste");
+            c.arg("--no-newline");
+            c
+        } else {
+            let mut c = Command::new("xclip");
+            c.args(["-o", "-selection", "clipboard"]);
+            c
+        };
+        let output = command.output().map_err(|e| e.to_string())?;
+        if !output.status.success() {
+            return Ok(String::new());
+        }
+        if output.stdout.len() > 64 * 1024 {
+            return Ok(String::new());
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClipboardImage {

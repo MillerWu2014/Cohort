@@ -1525,6 +1525,7 @@ pub fn run() {
             file_actions::file_path,
             file_actions::copy_file_path,
             file_actions::copy_text,
+            file_actions::read_clipboard_text,
             file_actions::clipboard_image,
             file_actions::cache_remote_file,
             file_actions::file_applications,

@@ -1179,41 +1179,43 @@ export function JoinModal({
       role: string;
       status: string;
     } | null>(null);
+  const inspectLink = useCallback(async (raw: string, fromClipboard: boolean, isActive: () => boolean) => {
+    const link = extractInviteLink(raw);
+    if (!link) return;
+    if (fromClipboard) {
+      setUrl(link);
+      setAutoDetected(true);
+    }
+    try {
+      const invite = parseInvite(link);
+      const data = await inviteRequest<{
+        workspaceName: string;
+        role: string;
+        status: string;
+      }>(invite.endpoint, invite.code);
+      if (isActive()) setInfo(data);
+    } catch {
+      // Keep the link filled so the user can retry or inspect any error explicitly.
+    }
+  }, []);
   useEffect(() => {
     let active = true;
-    const inspect = async (raw: string, fromClipboard: boolean) => {
-      const link = extractInviteLink(raw);
-      if (!link) return;
-      if (fromClipboard) {
-        setUrl(link);
-        setAutoDetected(true);
-      }
-      try {
-        const invite = parseInvite(link);
-        const data = await inviteRequest<{
-          workspaceName: string;
-          role: string;
-          status: string;
-        }>(invite.endpoint, invite.code);
-        if (active) setInfo(data);
-      } catch {
-        // Keep the link filled so the user can retry or inspect any error explicitly.
-      }
-    };
+    const isActive = () => active;
     if (initialUrl.trim()) {
-      void inspect(initialUrl, false);
-    } else if (typeof navigator !== "undefined" && navigator.clipboard?.readText) {
-      void navigator.clipboard
-        .readText()
+      void inspectLink(initialUrl, false, isActive);
+    } else if (nativeAvailable()) {
+      // Use Tauri native clipboard read instead of navigator.clipboard.readText()
+      // so macOS WKWebView never intercepts the modal with a floating "Paste" popover.
+      void native<string>("read_clipboard_text")
         .then((text) => {
-          if (active && text) void inspect(text, true);
+          if (active && text) void inspectLink(text, true, isActive);
         })
         .catch(() => {});
     }
     return () => {
       active = false;
     };
-  }, [initialUrl]);
+  }, [initialUrl, inspectLink]);
   return (
     <Modal
       title={t("加入局域网项目会话")}
@@ -1253,7 +1255,19 @@ export function JoinModal({
           {" " + t("项目邀请链接") + " "}
           <input
             required
+            autoFocus={!initialUrl}
             value={url}
+            onPaste={(e) => {
+              const pasted = e.clipboardData?.getData("text/plain") || "";
+              const link = extractInviteLink(pasted);
+              if (link) {
+                e.preventDefault();
+                setUrl(link);
+                setAutoDetected(false);
+                setInfo(null);
+                void inspectLink(link, false, () => true);
+              }
+            }}
             onChange={(e) => {
               setUrl(e.target.value);
               setAutoDetected(false);
