@@ -42,6 +42,7 @@ import {
   sessionMarkdown,
   turnMarkers,
 } from "./conversation";
+import { SessionTranscriptCache } from "./session-cache";
 import { isImageAttachment, writeClipboard } from "./clipboard";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -55,8 +56,10 @@ import {
   KeyRound,
   Link2,
   Lock,
+  PanelLeft,
   PanelRight,
   Plus,
+  Search,
   Settings,
   Settings2,
   Share2,
@@ -68,6 +71,7 @@ import {
   Clock3,
   Puzzle,
 } from "lucide-react";
+import { ChatSearchModal } from "./ChatSearchModal";
 import {
   clampSidebarSplit,
   DEFAULT_SIDEBAR_SPLIT,
@@ -77,8 +81,12 @@ import {
   MIN_SIDEBAR_SPLIT,
   isMacPlatform,
   isNewSessionShortcut,
+  isSearchShortcut,
+  isSidebarToggleShortcut,
   newSessionShortcutLabel,
+  searchShortcutLabel,
   sessionTimestampMs,
+  sidebarToggleShortcutLabel,
   sortProjectsForSidebar,
   sortSessionsByActivity,
   type ProjectSortMode,
@@ -169,26 +177,27 @@ async function fillTraces(
   );
   const oldest = ordered[0];
   const newest = ordered[ordered.length - 1];
-  const between =
+  const [between, trailing] = await Promise.all([
     oldest.messageId === newest.messageId
-      ? { events: [] as ONMEvent[] }
-      : await client.pollEvents({
+      ? Promise.resolve({ events: [] as ONMEvent[] })
+      : client.pollEvents({
           channel,
           type: "workspace.message",
           after: oldest.messageId,
           before: newest.messageId,
           sort: "desc",
           limit: 500,
-        });
-  const trailing = includeTrailing
-    ? await client.pollEvents({
-        channel,
-        type: "workspace.message",
-        after: newest.messageId,
-        sort: "asc",
-        limit: 200,
-      })
-    : { events: [] as ONMEvent[] };
+        }),
+    includeTrailing
+      ? client.pollEvents({
+          channel,
+          type: "workspace.message",
+          after: newest.messageId,
+          sort: "asc",
+          limit: 200,
+        })
+      : Promise.resolve({ events: [] as ONMEvent[] }),
+  ]);
   return mergeTranscript(chats, [
     ...between.events.map(eventToMessage),
     ...trailing.events.map(eventToMessage),
@@ -222,11 +231,17 @@ export default function App() {
   const [session, setSession] = useState("");
   const [messages, setMessages] = useState<WorkspaceMessage[]>([]);
   const [hasEarlier, setHasEarlier] = useState(false);
+  const [loadingMessages, setLoadingMessages] = useState(false);
+  const [loadingProject, setLoadingProject] = useState(false);
+  const transcriptCacheRef = useRef(new SessionTranscriptCache(24));
+  const sessionsByProjectRef = useRef(sessionsByProject);
+  sessionsByProjectRef.current = sessionsByProject;
   const [resourceRevision, setResourceRevision] = useState(0);
   const [agents, setAgents] = useState<WorkspaceAgent[]>([]);
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
   const [device, setDevice] = useState<DeviceStatus | null>(null);
   const [apiOnline, setApiOnline] = useState(false);
+  const [startingApi, setStartingApi] = useState(() => nativeAvailable());
   const [runtime, setRuntime] = useState<RuntimeStatus | null>(null);
   const [preparingRuntime, setPreparingRuntime] = useState(false);
   const [runtimeProgress, setRuntimeProgress] = useState<RuntimeProgress | null>(
@@ -288,6 +303,62 @@ export default function App() {
     () => newSessionShortcutLabel(macPlatform),
     [macPlatform],
   );
+  const searchShortcut = useMemo(
+    () => searchShortcutLabel(macPlatform),
+    [macPlatform],
+  );
+  const sidebarShortcut = useMemo(
+    () => sidebarToggleShortcutLabel(macPlatform),
+    [macPlatform],
+  );
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() =>
+    readPreference<boolean>("cohort:sidebar-collapsed", false),
+  );
+  useEffect(() => {
+    remember("cohort:sidebar-collapsed", sidebarCollapsed);
+  }, [sidebarCollapsed]);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  useEffect(() => {
+    if (!nativeAvailable() || !macPlatform) return;
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    void import("@tauri-apps/api/window")
+      .then(async ({ getCurrentWindow }) => {
+        const win = getCurrentWindow();
+        const sync = async () => {
+          try {
+            const full = await win.isFullscreen();
+            if (!cancelled) setIsFullscreen(full);
+          } catch {
+            // Keep default inset when fullscreen state is unavailable.
+          }
+        };
+        await sync();
+        const dispose = await win.onResized(() => {
+          void sync();
+        });
+        if (cancelled) dispose();
+        else unlisten = dispose;
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [macPlatform]);
+  const pendingJumpRef = useRef<{
+    projectKey: string;
+    channel: string;
+    messageId: string;
+    pagesLoaded: number;
+  } | null>(null);
+  const jumpInFlightRef = useRef(false);
+  const [highlightedMessageId, setHighlightedMessageId] = useState("");
+  useEffect(() => {
+    if (!highlightedMessageId) return;
+    const timer = setTimeout(() => setHighlightedMessageId(""), 2600);
+    return () => clearTimeout(timer);
+  }, [highlightedMessageId]);
   const [preview, setPreview] = useState<Preview | null>(null);
   const previewObjectUrl = useRef<string | null>(null);
   const setPreviewSafe = useCallback((next: Preview | null) => {
@@ -460,13 +531,21 @@ export default function App() {
           : "",
     );
     setApiOnline(true);
+    setStartingApi(false);
     setError("");
   }, []);
   useEffect(() => {
     void refreshProjects()
-      .catch(fail)
+      .catch((e) => {
+        if (!nativeAvailable()) fail(e);
+      })
       .finally(() => setLoading(false));
   }, [refreshProjects, fail]);
+  useEffect(() => {
+    if (!startingApi) return;
+    const timer = setTimeout(() => setStartingApi(false), 12000);
+    return () => clearTimeout(timer);
+  }, [startingApi]);
   const refreshRuntime = useCallback(async () => {
     if (!nativeAvailable()) return;
     setRuntime(await native<RuntimeStatus>("runtime_status"));
@@ -476,24 +555,51 @@ export default function App() {
   }, [refreshRuntime]);
   useEffect(() => {
     if (!nativeAvailable()) return;
-    let dispose: (() => void) | undefined;
+    const unlisteners: Array<() => void> = [];
     let cancelled = false;
     void import("@tauri-apps/api/event")
-      .then(({ listen }) =>
-        listen<RuntimeProgress>("runtime-setup-progress", (event) => {
-          if (!cancelled) setRuntimeProgress(event.payload);
-        }),
-      )
-      .then((unlisten) => {
-        if (cancelled) unlisten();
-        else dispose = unlisten;
+      .then(async ({ listen }) => {
+        const list = await Promise.all([
+          listen<RuntimeProgress>("runtime-setup-progress", (event) => {
+            if (!cancelled) setRuntimeProgress(event.payload);
+          }),
+          listen("api-ready", () => {
+            if (!cancelled) {
+              setStartingApi(false);
+              void refreshProjects().catch(fail);
+            }
+          }),
+          listen<string>("api-error", (event) => {
+            if (!cancelled) {
+              setStartingApi(false);
+              if (event.payload) setError(event.payload);
+            }
+          }),
+          listen("connector-ready", () => {
+            if (!cancelled) {
+              void native<DeviceStatus>("connector", {
+                action: "status",
+                payload: { slug: projectRef.current?.slug },
+              })
+                .then((state) => {
+                  if (!cancelled) setDevice(state);
+                })
+                .catch(() => {});
+            }
+          }),
+        ]);
+        if (cancelled) {
+          for (const dispose of list) dispose();
+        } else {
+          unlisteners.push(...list);
+        }
       })
       .catch(() => {});
     return () => {
       cancelled = true;
-      dispose?.();
+      for (const dispose of unlisteners) dispose();
     };
-  }, []);
+  }, [refreshProjects, fail]);
   const recheckRuntime = () =>
     void run(async () => {
       if (!nativeAvailable()) return;
@@ -535,38 +641,65 @@ export default function App() {
     });
   useEffect(() => {
     let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let offlineAttempts = 0;
+    const pollHealth = async () => {
+      let online = false;
+      try {
+        const res = await fetch(`${API_BASE}/health`, {
+          signal: AbortSignal.timeout(2000),
+        });
+        online = res.ok;
+      } catch {
+        online = false;
+      }
+      if (stopped) return;
+      setApiOnline(online);
+      if (online) {
+        offlineAttempts = 0;
+        setStartingApi(false);
+        if (!projectRef.current) {
+          void refreshProjects().catch(fail);
+        }
+      } else {
+        offlineAttempts += 1;
+      }
+      const nextDelay = online
+        ? 10000
+        : offlineAttempts <= 10
+          ? 250
+          : offlineAttempts <= 20
+            ? 800
+            : 3000;
+      timer = setTimeout(() => void pollHealth(), nextDelay);
+    };
+    void pollHealth();
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [refreshProjects, fail]);
+  useEffect(() => {
+    if (!nativeAvailable()) return;
+    let stopped = false;
     let checking = false;
-    const check = async () => {
+    const checkConnector = async () => {
       if (checking) return;
       checking = true;
       try {
-        try {
-          const res = await fetch(`${API_BASE}/health`, {
-            signal: AbortSignal.timeout(3000),
-          });
-          if (!stopped) {
-            setApiOnline(res.ok);
-            if (res.ok && !projectRef.current) await refreshProjects();
-          }
-        } catch {
-          if (!stopped) setApiOnline(false);
-        }
-        if (nativeAvailable())
-          try {
-            const state = await native<DeviceStatus>("connector", {
-              action: "status",
-              payload: { slug: projectRef.current?.slug },
-            });
-            if (!stopped) setDevice(state);
-          } catch {
-            if (!stopped) setDevice(null);
-          }
+        const state = await native<DeviceStatus>("connector", {
+          action: "status",
+          payload: { slug: projectRef.current?.slug },
+        });
+        if (!stopped) setDevice(state);
+      } catch {
+        if (!stopped) setDevice(null);
       } finally {
         checking = false;
       }
     };
-    void check();
-    const t = setInterval(check, 10000);
+    void checkConnector();
+    const t = setInterval(checkConnector, 10000);
     return () => {
       stopped = true;
       clearInterval(t);
@@ -581,9 +714,20 @@ export default function App() {
         ? pendingSessionRef.current.channel
         : "";
     if (pending) pendingSessionRef.current = null;
-    setSession(pending || readPreference(`oa:minimal:session:${key}`, ""));
-    setSessions([]);
-    setMessages([]);
+    const cachedSessions = sessionsByProjectRef.current[key] || [];
+    const targetSession =
+      pending ||
+      readPreference(`oa:minimal:session:${key}`, "") ||
+      (cachedSessions[0] ? channelName(cachedSessions[0]) : "");
+    setSession(targetSession);
+    setSessions(cachedSessions);
+    const cachedTranscript = targetSession
+      ? transcriptCacheRef.current.get(key, targetSession)
+      : undefined;
+    setMessages(cachedTranscript ? cachedTranscript.messages : []);
+    setHasEarlier(cachedTranscript ? cachedTranscript.hasEarlier : false);
+    setLoadingMessages(!!targetSession && !cachedTranscript);
+    setLoadingProject(true);
     setAgents([]);
     setTeamMembers([]);
     setDraftVisibility("private");
@@ -605,6 +749,7 @@ export default function App() {
           setSessionsByProject((current) => ({ ...current, [key]: rows }));
           setAgents(members);
           setTeamMembers(team);
+          setLoadingProject(false);
           setSession((current) =>
             rows.some((c) => channelName(c) === current)
               ? current
@@ -614,7 +759,10 @@ export default function App() {
           );
         }
       } catch (e) {
-        if (!stopped) fail(e);
+        if (!stopped) {
+          setLoadingProject(false);
+          fail(e);
+        }
       }
     };
     void refresh();
@@ -626,10 +774,26 @@ export default function App() {
   }, [client, project?.slug, project?.endpoint, fail]);
   useEffect(() => {
     pinnedToBottom.current = true;
-    setMessages(current => current.filter(message => message.sessionId === session));
-    setHasEarlier(false);
-    if (!client || !session || !project) return;
-    remember(`oa:minimal:session:${projectKey(project)}`, session);
+    if (!client || !session || !project) {
+      setMessages([]);
+      setHasEarlier(false);
+      setLoadingMessages(false);
+      return;
+    }
+    const pKey = projectKey(project);
+    remember(`oa:minimal:session:${pKey}`, session);
+    const cached = transcriptCacheRef.current.get(pKey, session);
+    if (cached) {
+      setMessages(cached.messages);
+      setHasEarlier(cached.hasEarlier);
+      setLoadingMessages(false);
+    } else {
+      setMessages((current) =>
+        current.filter((message) => message.sessionId === session),
+      );
+      setHasEarlier(false);
+      setLoadingMessages(true);
+    }
     let stopped = false,
       inFlight = false,
       initialized = false,
@@ -642,12 +806,28 @@ export default function App() {
           const result = await client.loadMessageHistory(session, {
             limit: 100,
           });
-          const rows = await fillTraces(client, session, result.events);
+          const chats = mergeTranscript([], result.events.map(eventToMessage));
           if (!stopped) {
-            setMessages(rows);
+            setMessages(chats);
             setHasEarlier(result.has_more);
-            latest = rows.at(-1)?.messageId || "";
+            setLoadingMessages(false);
+            latest = chats.at(-1)?.messageId || "";
             initialized = true;
+          }
+          transcriptCacheRef.current.set(pKey, session, {
+            messages: chats,
+            hasEarlier: result.has_more,
+          });
+          if (result.events.length > 0) {
+            const rows = await fillTraces(client, session, result.events);
+            transcriptCacheRef.current.set(pKey, session, {
+              messages: rows,
+              hasEarlier: result.has_more,
+            });
+            if (!stopped) {
+              setMessages((current) => mergeTranscript(current, rows));
+              latest = rows.at(-1)?.messageId || latest;
+            }
           }
         } else {
           const result = await client.pollMessages(
@@ -676,7 +856,10 @@ export default function App() {
           }
         }
       } catch (e) {
-        if (!stopped) fail(e);
+        if (!stopped) {
+          setLoadingMessages(false);
+          fail(e);
+        }
       } finally {
         inFlight = false;
       }
@@ -700,6 +883,14 @@ export default function App() {
     };
   }, [client, session, project?.slug, fail]);
   useEffect(() => {
+    if (!project || !session || loadingMessages) return;
+    if (messages.some((m) => m.sessionId !== session)) return;
+    transcriptCacheRef.current.set(projectKey(project), session, {
+      messages,
+      hasEarlier,
+    });
+  }, [project, session, messages, hasEarlier, loadingMessages]);
+  useEffect(() => {
     if (!pinnedToBottom.current) return;
     const conversation = scroll.current;
     if (!conversation) return;
@@ -720,6 +911,89 @@ export default function App() {
     pendingSessionRef.current = { projectKey: key, channel };
     setActiveSlug(key);
   };
+  const openMessageInProject = (
+    target: Project,
+    channel: string,
+    messageId: string,
+  ) => {
+    pendingJumpRef.current = {
+      projectKey: projectKey(target),
+      channel,
+      messageId,
+      pagesLoaded: 0,
+    };
+    openSessionInProject(target, channel);
+  };
+  useEffect(() => {
+    const target = pendingJumpRef.current;
+    if (!target || view !== "chat") return;
+    if (target.projectKey !== activeSlug || target.channel !== session) return;
+
+    const root = scroll.current;
+    const node = root?.querySelector<HTMLElement>(
+      `[data-message-id="${CSS.escape(target.messageId)}"]`,
+    );
+    if (root && node) {
+      pendingJumpRef.current = null;
+      pinnedToBottom.current = false;
+      requestAnimationFrame(() => {
+        const currentRoot = scroll.current;
+        const currentNode = currentRoot?.querySelector<HTMLElement>(
+          `[data-message-id="${CSS.escape(target.messageId)}"]`,
+        );
+        if (!currentRoot || !currentNode) return;
+        const top = scrollTargetTop(
+          currentRoot.getBoundingClientRect().top,
+          currentRoot.scrollTop,
+          currentNode.getBoundingClientRect().top,
+          84,
+        );
+        currentRoot.scrollTo({ top, behavior: "smooth" });
+      });
+      setHighlightedMessageId(target.messageId);
+      return;
+    }
+
+    if (!messages.length) return;
+    if (
+      !hasEarlier ||
+      !client ||
+      jumpInFlightRef.current ||
+      target.pagesLoaded >= 8
+    ) {
+      if (!jumpInFlightRef.current) pendingJumpRef.current = null;
+      return;
+    }
+
+    const beforeId = messages[0]?.messageId;
+    if (!beforeId) {
+      pendingJumpRef.current = null;
+      return;
+    }
+    target.pagesLoaded += 1;
+    jumpInFlightRef.current = true;
+    void (async () => {
+      try {
+        const result = await client.loadMessageHistory(session, {
+          before: beforeId,
+          limit: 100,
+        });
+        const rows = await fillTraces(client, session, result.events, false);
+        if (
+          projectRef.current &&
+          projectKey(projectRef.current) === target.projectKey &&
+          sessionRef.current === target.channel
+        ) {
+          setMessages((current) => mergeTranscript(current, rows));
+          setHasEarlier(result.has_more);
+        }
+      } catch {
+        pendingJumpRef.current = null;
+      } finally {
+        jumpInFlightRef.current = false;
+      }
+    })();
+  }, [activeSlug, session, view, messages, hasEarlier, client]);
   const newSession = useCallback(
     async (targetProject?: Project) => {
       const target = targetProject || project;
@@ -792,6 +1066,18 @@ export default function App() {
   };
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (isSearchShortcut(event, macPlatform)) {
+        if (overlay && overlay !== "search") return;
+        event.preventDefault();
+        setOverlay((current) => (current === "search" ? null : "search"));
+        return;
+      }
+      if (isSidebarToggleShortcut(event, macPlatform)) {
+        if (overlay) return;
+        event.preventDefault();
+        setSidebarCollapsed((current) => !current);
+        return;
+      }
       if (overlay || busy || !apiOnline || !project) return;
       if (!isNewSessionShortcut(event, macPlatform)) return;
       event.preventDefault();
@@ -920,6 +1206,7 @@ export default function App() {
     setSessionMenu(null);
     await run(async () => {
       await targetClient.updateChannel(name, { status: "deleted" });
+      transcriptCacheRef.current.delete(key, name);
       const discovery = await targetClient.discover();
       const rows = discovery.channels.filter(
         (c) => c.status !== "archived" && c.status !== "deleted",
@@ -936,6 +1223,7 @@ export default function App() {
   };
   const removeProject = async (target: Project) => {
     await run(async () => {
+      transcriptCacheRef.current.clearProject(projectKey(target));
       if (target.endpoint) {
         remember(
           "oa:minimal:remote-projects",
@@ -1440,7 +1728,12 @@ export default function App() {
     const timer = setTimeout(() => remember("agentteams:panel-widths", preferredPanels), 150);
     return () => clearTimeout(timer);
   }, [preferredPanels]);
-  const panels = panelLayout(preferredPanels, viewportWidth, artifactsOpen || !!preview);
+  const panels = panelLayout(
+    preferredPanels,
+    viewportWidth,
+    artifactsOpen || !!preview,
+    sidebarCollapsed,
+  );
   const waiting = useMemo(
     () => waitingRequests(messages, available),
     [messages, available],
@@ -1610,9 +1903,215 @@ export default function App() {
   return (
     <FileMenuProvider key={activeSlug} resolve={resolveMenuFile}>
     <MarkdownLinkContext.Provider value={openDocument}>
-    <div className="app-shell" style={{ "--sidebar-width": `${panels.sidebar}px`, "--artifacts-width": `${panels.artifacts}px` } as CSSProperties}>
+    <div
+      className="app-shell"
+      style={
+        {
+          "--sidebar-width": `${panels.sidebar}px`,
+          "--artifacts-width": `${panels.artifacts}px`,
+        } as CSSProperties
+      }
+    >
+      <header
+        className={`app-topbar${macPlatform && nativeAvailable() && !isFullscreen ? " mac-overlay" : ""}`}
+        data-tauri-drag-region="deep"
+      >
+        <div className="topbar-left">
+          <IconButton
+            title={`${t(sidebarCollapsed ? "展开侧边栏" : "收起侧边栏")} (${sidebarShortcut})`}
+            onClick={() => setSidebarCollapsed((current) => !current)}
+          >
+            <PanelLeft />
+          </IconButton>
+          <IconButton
+            title={`${t("搜索会话与消息")} (${searchShortcut})`}
+            onClick={() => setOverlay("search")}
+          >
+            <Search />
+          </IconButton>
+        </div>
+        <div className="topbar-center">
+          <div className="topbar-breadcrumb">
+            <span
+              className="topbar-project-name"
+              title={project?.directory || project?.name || t("自由对话")}
+            >
+              {project?.directory ? project.name : t("自由对话")}
+            </span>
+            <span className="topbar-sep" aria-hidden="true">
+              /
+            </span>
+            <span
+              className="topbar-session-title"
+              title={
+                view === "chat"
+                  ? activeSession?.title || t("新会话")
+                  : t(titles[view])
+              }
+            >
+              {view === "chat"
+                ? activeSession?.title || t("新会话")
+                : t(titles[view])}
+            </span>
+          </div>
+          {view === "chat" &&
+            isProjectShareable(project) &&
+            (() => {
+              const currentVis = activeSession
+                ? normalizeSessionVisibility(activeSession.visibility)
+                : draftVisibility;
+              const canToggle = canManageSessionVisibility(
+                activeSession,
+                project,
+              );
+              const labelText =
+                currentVis === "public"
+                  ? t("对项目成员公开")
+                  : t("仅自己可见");
+              const Icon = currentVis === "public" ? Globe : Lock;
+              if (!canToggle) {
+                return (
+                  <span
+                    className={`visibility-pill readonly ${currentVis}`}
+                    title={labelText}
+                  >
+                    <Icon size={11} />
+                    <span>{labelText}</span>
+                  </span>
+                );
+              }
+              return (
+                <button
+                  type="button"
+                  className={`visibility-pill ${currentVis}`}
+                  disabled={busy}
+                  title={
+                    currentVis === "private"
+                      ? t("点击切换为对项目成员公开")
+                      : t("点击切换为仅自己可见")
+                  }
+                  onClick={() => {
+                    const next = nextSessionVisibility(currentVis);
+                    if (activeSession && project) {
+                      void setSessionVisibility(
+                        project,
+                        channelName(activeSession),
+                        next,
+                      );
+                    } else {
+                      setDraftVisibility(next);
+                    }
+                  }}
+                >
+                  <Icon size={11} />
+                  <span>{labelText}</span>
+                </button>
+              );
+            })()}
+        </div>
+        <div className="topbar-right">
+          {project &&
+            (shouldShowAgentOnboarding({
+              loading: loading || loadingProject,
+              apiOnline,
+              availableCount: available.length,
+              project,
+            }) ? (
+              <button
+                type="button"
+                className="header-add-agent-pill"
+                onClick={() => openAgentsDrawer("local")}
+              >
+                <Plus size={13} />
+                <span>{t("添加智能体")}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="roster-pill"
+                aria-pressed={
+                  (artifactsOpen || !!preview) && inspectorTab === "members"
+                }
+                title={t("成员 {0} · 智能体 {1}", {
+                  "0": teamMembers.length,
+                  "1": available.length,
+                })}
+                aria-label={t(
+                  "查看项目成员与智能体（成员 {0}，智能体 {1}）",
+                  {
+                    "0": teamMembers.length,
+                    "1": available.length,
+                  },
+                )}
+                onClick={() => {
+                  const openMembers =
+                    (artifactsOpen || !!preview) && inspectorTab === "members";
+                  if (openMembers) {
+                    setArtifactsOpen(false);
+                    setPreviewSafe(null);
+                  } else {
+                    setInspectorTab("members");
+                    setArtifactsOpen(true);
+                  }
+                }}
+              >
+                <span className="roster-pill-item">
+                  <Users size={13} />
+                  <span>{teamMembers.length}</span>
+                </span>
+                <span className="roster-pill-sep" aria-hidden="true">
+                  ·
+                </span>
+                <span className="roster-pill-item">
+                  <Bot size={13} />
+                  <span>{available.length}</span>
+                </span>
+              </button>
+            ))}
+          {!project?.directory && !project?.endpoint ? (
+            <button
+              className="subtle-button"
+              disabled={!project}
+              onClick={() => setOverlay("convert")}
+            >
+              <FolderOpen size={14} />
+              {" " + t("转为项目") + " "}
+            </button>
+          ) : (
+            <>
+              <button
+                className="subtle-button"
+                onClick={() => setOverlay("agents")}
+              >
+                <Settings2 size={14} />
+                {" " + t("项目配置") + " "}
+              </button>
+              {!!project?.directory && !project?.endpoint && (
+                <button
+                  className="subtle-button"
+                  onClick={() => setOverlay("settings")}
+                >
+                  <Share2 size={14} />
+                  {" " + t("局域网邀请") + " "}
+                </button>
+              )}
+            </>
+          )}
+          <IconButton
+            title={t("右侧信息栏")}
+            onClick={() => {
+              const open = artifactsOpen || !!preview;
+              setArtifactsOpen(!open);
+              if (open) setPreviewSafe(null);
+            }}
+          >
+            <PanelRight />
+          </IconButton>
+        </div>
+      </header>
+      <div className="app-body">
+      {!sidebarCollapsed && (
       <aside className="sidebar">
-        <div className="window-drag" data-tauri-drag-region />
         <div className="new-chat-area">
           <button
             type="button"
@@ -2060,189 +2559,27 @@ export default function App() {
         </div>
         <PanelResizeHandle side="right" label={t("调整会话栏宽度")} value={panels.sidebar} min={panels.sidebarMin} max={panels.sidebarMax} onChange={sidebar => setPreferredPanels(current => ({ ...current, sidebar }))} onReset={() => setPreferredPanels(current => ({ ...current, sidebar: DEFAULT_PANELS.sidebar }))} />
       </aside>
+      )}
       <main className="main-stage">
-        <header className="stage-header">
-          <div className="stage-title">
-            <span>
-              {view === "chat"
-                ? activeSession?.title || t("新会话")
-                : t(titles[view])}
-            </span>
-            {view === "chat" && project?.directory && (
-              <span className="context-badge" title={project.directory}>
-                <Folder size={12} />
-                {project.name}
-              </span>
-            )}
-            {view === "chat" && !project?.directory && (
-              <span className="context-badge">{t("自由对话 · .teams-v2")}</span>
-            )}
-            {view === "chat" &&
-              isProjectShareable(project) &&
-              (() => {
-                const currentVis = activeSession
-                  ? normalizeSessionVisibility(activeSession.visibility)
-                  : draftVisibility;
-                const canToggle = canManageSessionVisibility(
-                  activeSession,
-                  project,
-                );
-                const labelText =
-                  currentVis === "public"
-                    ? t("对项目成员公开")
-                    : t("仅自己可见");
-                const Icon = currentVis === "public" ? Globe : Lock;
-                if (!canToggle) {
-                  return (
-                    <span
-                      className={`visibility-pill readonly ${currentVis}`}
-                      title={labelText}
-                    >
-                      <Icon size={11} />
-                      <span>{labelText}</span>
-                    </span>
-                  );
-                }
-                return (
-                  <button
-                    type="button"
-                    className={`visibility-pill ${currentVis}`}
-                    disabled={busy}
-                    title={
-                      currentVis === "private"
-                        ? t("点击切换为对项目成员公开")
-                        : t("点击切换为仅自己可见")
-                    }
-                    onClick={() => {
-                      const next = nextSessionVisibility(currentVis);
-                      if (activeSession && project) {
-                        void setSessionVisibility(
-                          project,
-                          channelName(activeSession),
-                          next,
-                        );
-                      } else {
-                        setDraftVisibility(next);
-                      }
-                    }}
-                  >
-                    <Icon size={11} />
-                    <span>{labelText}</span>
-                  </button>
-                );
-              })()}
-          </div>
-          <div className="header-actions">
-            {project &&
-              (shouldShowAgentOnboarding({
-                loading,
-                apiOnline,
-                availableCount: available.length,
-                project,
-              }) ? (
-                <button
-                  type="button"
-                  className="header-add-agent-pill"
-                  onClick={() => openAgentsDrawer("local")}
-                >
-                  <Plus size={13} />
-                  <span>{t("添加智能体")}</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="roster-pill"
-                  aria-pressed={
-                    (artifactsOpen || !!preview) && inspectorTab === "members"
-                  }
-                  title={t("成员 {0} · 智能体 {1}", {
-                    "0": teamMembers.length,
-                    "1": available.length,
-                  })}
-                  aria-label={t("查看项目成员与智能体（成员 {0}，智能体 {1}）", {
-                    "0": teamMembers.length,
-                    "1": available.length,
-                  })}
-                  onClick={() => {
-                    const openMembers =
-                      (artifactsOpen || !!preview) && inspectorTab === "members";
-                    if (openMembers) {
-                      setArtifactsOpen(false);
-                      setPreviewSafe(null);
-                    } else {
-                      setInspectorTab("members");
-                      setArtifactsOpen(true);
-                    }
-                  }}
-                >
-                  <span className="roster-pill-item">
-                    <Users size={13} />
-                    <span>{teamMembers.length}</span>
-                  </span>
-                  <span className="roster-pill-sep" aria-hidden="true">
-                    ·
-                  </span>
-                  <span className="roster-pill-item">
-                    <Bot size={13} />
-                    <span>{available.length}</span>
-                  </span>
-                </button>
-              ))}
-            {!project?.directory && !project?.endpoint ? (
-              <button
-                className="subtle-button"
-                disabled={!project}
-                onClick={() => setOverlay("convert")}
-              >
-                <FolderOpen size={15} />
-                {" " + t("转为项目") + " "}
-              </button>
-            ) : (
-              <>
-                <button
-                  className="subtle-button"
-                  onClick={() => setOverlay("agents")}
-                >
-                  <Settings2 size={15} />
-                  {" " + t("项目配置") + " "}
-                </button>
-                {!!project?.directory && !project?.endpoint && (
-                  <button
-                    className="subtle-button"
-                    onClick={() => setOverlay("settings")}
-                  >
-                    <Share2 size={15} />
-                    {" " + t("局域网邀请") + " "}
-                  </button>
-                )}
-              </>
-            )}
-            <IconButton
-              title={t("右侧信息栏")}
-              onClick={() => {
-                const open = artifactsOpen || !!preview;
-                setArtifactsOpen(!open);
-                if (open) setPreviewSafe(null);
-              }}
-            >
-              <PanelRight />
-            </IconButton>
-          </div>
-        </header>
         {!apiOnline && (
           <div className="connection-banner">
             <span className="status-dot" />
-            {" " + t("本地 API 未连接 · 127.0.0.1:18766")}{" "}
-            <button
-              onClick={() =>
-                void run(async () => {
-                  if (nativeAvailable()) await native("start_api");
-                  await refreshProjects();
-                })
-              }
-            >
-              {" " + t("重新连接") + " "}
-            </button>
+            {" " +
+              (startingApi
+                ? t("正在启动本地服务…")
+                : t("本地 API 未连接 · 127.0.0.1:18766"))}{" "}
+            {!startingApi && (
+              <button
+                onClick={() =>
+                  void run(async () => {
+                    if (nativeAvailable()) await native("start_api");
+                    await refreshProjects();
+                  })
+                }
+              >
+                {" " + t("重新连接") + " "}
+              </button>
+            )}
           </div>
         )}
         {needsRuntime && (
@@ -2415,8 +2752,9 @@ export default function App() {
                   >
                   <div className="message-stream">
                     {!messages.length &&
+                      !loadingMessages &&
                       (shouldShowAgentOnboarding({
-                        loading,
+                        loading: loading || loadingProject,
                         apiOnline,
                         availableCount: available.length,
                         project,
@@ -2631,7 +2969,7 @@ export default function App() {
                               : selectedLabel(item.message.senderName)
                           }
                           data-turn={markerIds.has(item.message.messageId) ? item.message.messageId : undefined}
-                          className={`message ${item.message.senderType === "human" ? "human" : "agent"}`}
+                          className={`message ${item.message.senderType === "human" ? "human" : "agent"}${highlightedMessageId === item.message.messageId ? " is-search-target" : ""}`}
                         >
                           <div className="message-avatar">
                             {item.message.senderType === "human" ? (
@@ -2893,7 +3231,7 @@ export default function App() {
                   available={available}
                   mentionAgents={mentionAgents}
                   showNoAgentGuard={shouldShowComposerAgentGuard({
-                    loading,
+                    loading: loading || loadingProject,
                     apiOnline,
                     availableCount: available.length,
                     project,
@@ -3003,6 +3341,25 @@ export default function App() {
           )}
         </div>
       </main>
+      </div>
+      {overlay === "search" && (
+        <ChatSearchModal
+          projects={projects}
+          sessionsByProject={sessionsByProject}
+          activeProject={project}
+          activeSessions={sessions}
+          apiOnline={apiOnline}
+          onSelectSession={(targetProject, channelId) => {
+            close();
+            openSessionInProject(targetProject, channelId);
+          }}
+          onSelectMessage={(targetProject, channelId, messageId) => {
+            close();
+            openMessageInProject(targetProject, channelId, messageId);
+          }}
+          onClose={close}
+        />
+      )}
       {(overlay === "project" || overlay === "convert") && (
         <ProjectModal
           convert={overlay === "convert"}

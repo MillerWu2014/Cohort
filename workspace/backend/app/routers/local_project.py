@@ -6,14 +6,14 @@ from pathlib import Path
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
 from app.database import get_db
-from app.models import NodePairingCode, User, Workspace, WorkspaceMembership
+from app.models import Channel, EventRecord, NodePairingCode, User, Workspace, WorkspaceMembership
 from app.response import ResponseCode, json_response, success_response
 from app.routers.nodes import PAIRING_TTL, format_pairing_code, generate_pairing_code
 
@@ -258,3 +258,110 @@ def pair_local_project(body: LocalPairBody, request: Request, db: Session = Depe
         "slug": workspace.slug,
         "name": workspace.name or "Project",
     })
+
+
+@router.get("/search")
+def search_local_messages(
+    request: Request,
+    q: str = Query("", description="Search text in chat messages"),
+    scope: str = Query("all", description="all | projects | conversations"),
+    project: Optional[str] = Query(None, description="Optional project slug filter"),
+    limit: int = Query(30, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    """Search chat messages across active local projects and free conversations."""
+    denied = _local_request(request)
+    if denied:
+        return denied
+
+    query_text = q.strip()
+    if not query_text:
+        return success_response({"query": "", "messages": []})
+
+    user = _user(db)
+    workspaces = _projects(db, user)
+    if project:
+        workspaces = [w for w in workspaces if w.slug == project]
+    elif scope == "projects":
+        workspaces = [w for w in workspaces if _directory(w)]
+    elif scope == "conversations":
+        workspaces = [w for w in workspaces if not _directory(w)]
+
+    if not workspaces:
+        return success_response({"query": query_text, "messages": []})
+
+    ws_by_id = {w.id: w for w in workspaces}
+    channels = db.execute(
+        select(Channel).where(
+            Channel.workspace_id.in_(list(ws_by_id.keys())),
+            or_(Channel.status.is_(None), Channel.status.notin_(("archived", "deleted"))),
+        )
+    ).scalars().all()
+    channel_by_key = {(c.workspace_id, c.name): c for c in channels}
+    if not channel_by_key:
+        return success_response({"query": query_text, "messages": []})
+
+    escaped = (
+        query_text.replace("\\", "\\\\")
+        .replace("%", "\\%")
+        .replace("_", "\\_")
+    )
+    message_type = EventRecord.payload["message_type"].as_string()
+    stmt = (
+        select(EventRecord)
+        .where(
+            EventRecord.network_id.in_(list(ws_by_id.keys())),
+            EventRecord.type.startswith("workspace.message"),
+            EventRecord.target.startswith("channel/"),
+            or_(
+                message_type.is_(None),
+                message_type.notin_(("thinking", "status", "todos")),
+            ),
+            EventRecord.payload["content"].as_string().ilike(
+                f"%{escaped}%", escape="\\"
+            ),
+        )
+        .order_by(EventRecord.timestamp.desc(), EventRecord.id.desc())
+        .limit(limit * 4)
+    )
+    active_targets = list({f"channel/{c.name}" for c in channels})
+    if len(active_targets) <= 500:
+        stmt = stmt.where(EventRecord.target.in_(active_targets))
+
+    rows = db.execute(stmt).scalars().all()
+    hits = []
+    for row in rows:
+        ch_name = row.target[len("channel/"):] if row.target.startswith("channel/") else row.target
+        ch = channel_by_key.get((row.network_id, ch_name))
+        ws = ws_by_id.get(row.network_id)
+        if ch is None or ws is None:
+            continue
+        meta = row.metadata_ if isinstance(row.metadata_, dict) else {}
+        if meta.get("recalled") or meta.get("routing_assignment"):
+            continue
+        payload = row.payload if isinstance(row.payload, dict) else {}
+        content = payload.get("content")
+        if not isinstance(content, str) or not content.strip():
+            continue
+        sender_type = payload.get("sender_type") or (
+            "human" if (row.source or "").startswith("human:") else "agent"
+        )
+        sender_name = payload.get("sender_name") or (
+            (row.source or "").split(":", 1)[-1]
+        )
+        hits.append({
+            "projectSlug": ws.slug,
+            "projectName": ws.name or "Project",
+            "projectDirectory": _directory(ws),
+            "channel": ch.name,
+            "channelTitle": ch.title or ch.name,
+            "messageId": row.id,
+            "senderName": sender_name,
+            "senderType": sender_type,
+            "content": content,
+            "timestamp": row.timestamp,
+        })
+        if len(hits) >= limit:
+            break
+
+    return success_response({"query": query_text, "messages": hits})

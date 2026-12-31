@@ -43,21 +43,53 @@ export function newSessionShortcutLabel(mac: boolean): string {
   return mac ? "⌘N" : "Ctrl+N";
 }
 
-export function isNewSessionShortcut(
-  event: {
-    key: string;
-    metaKey: boolean;
-    ctrlKey: boolean;
-    altKey: boolean;
-    shiftKey: boolean;
-  },
+export function searchShortcutLabel(mac: boolean): string {
+  return mac ? "⌘K" : "Ctrl+K";
+}
+
+export function sidebarToggleShortcutLabel(mac: boolean): string {
+  return mac ? "⌘B" : "Ctrl+B";
+}
+
+type ShortcutEvent = {
+  key: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+};
+
+function matchesPrimaryShortcut(
+  event: ShortcutEvent,
+  key: string,
   mac: boolean,
 ): boolean {
   if (event.altKey || event.shiftKey) return false;
-  if (event.key.toLowerCase() !== "n") return false;
+  if (event.key.toLowerCase() !== key) return false;
   return mac
     ? event.metaKey && !event.ctrlKey
     : event.ctrlKey && !event.metaKey;
+}
+
+export function isNewSessionShortcut(
+  event: ShortcutEvent,
+  mac: boolean,
+): boolean {
+  return matchesPrimaryShortcut(event, "n", mac);
+}
+
+export function isSearchShortcut(
+  event: ShortcutEvent,
+  mac: boolean,
+): boolean {
+  return matchesPrimaryShortcut(event, "k", mac);
+}
+
+export function isSidebarToggleShortcut(
+  event: ShortcutEvent,
+  mac: boolean,
+): boolean {
+  return matchesPrimaryShortcut(event, "b", mac);
 }
 
 function normalizeTimestamp(value: number | string | null | undefined): number {

@@ -1055,6 +1055,15 @@ export function PairModal({
     </Modal>
   );
 }
+const ROUTINE_HOURS = Array.from({ length: 24 }, (_, i) => i);
+const ROUTINE_MINUTES = Array.from({ length: 60 }, (_, i) => i);
+const ROUTINE_TIME_PRESETS: ReadonlyArray<[number, number]> = [
+  [9, 0],
+  [12, 0],
+  [18, 0],
+  [21, 0],
+];
+
 export function RoutineModal({
   client,
   agents,
@@ -1075,7 +1084,8 @@ export function RoutineModal({
   const { t } = useI18n();
   const [name, setName] = useState(""),
     [message, setMessage] = useState(""),
-    [hour, setHour] = useState("09:00"),
+    [scheduleHour, setScheduleHour] = useState(9),
+    [scheduleMinute, setScheduleMinute] = useState(0),
     [source, setSource] = useState(agents[0]?.agentName || "");
   return (
     <Modal
@@ -1088,14 +1098,13 @@ export function RoutineModal({
         onSubmit={(e) => {
           e.preventDefault();
           void run(async () => {
-            const [h, m] = hour.split(":").map(Number);
             await client.createRoutine({
               name,
               message,
               source: `openagents:${source}`,
               source_channel: session || undefined,
-              hour: h,
-              minute: m,
+              hour: scheduleHour,
+              minute: scheduleMinute,
             });
             onSaved();
           });
@@ -1136,15 +1145,62 @@ export function RoutineModal({
             placeholder={t("@智能体 检查项目并汇报结果…")}
           />
         </label>
-        <label>
-          {" " + t("每天运行时间") + " "}
-          <input
-            required
-            type="time"
-            value={hour}
-            onChange={(e) => setHour(e.target.value)}
-          />
-        </label>
+        <div className="form-field">
+          <span className="form-field-label">{t("每天运行时间")}</span>
+          <div className="routine-time-row">
+            <div className="routine-time-selects">
+              <select
+                aria-label={t("小时")}
+                value={scheduleHour}
+                onChange={(e) => setScheduleHour(Number(e.target.value))}
+              >
+                {ROUTINE_HOURS.map((h) => (
+                  <option key={h} value={h}>
+                    {String(h).padStart(2, "0")}
+                  </option>
+                ))}
+              </select>
+              <span className="routine-time-sep" aria-hidden="true">
+                :
+              </span>
+              <select
+                aria-label={t("分钟")}
+                value={scheduleMinute}
+                onChange={(e) => setScheduleMinute(Number(e.target.value))}
+              >
+                {ROUTINE_MINUTES.map((m) => (
+                  <option key={m} value={m}>
+                    {String(m).padStart(2, "0")}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div
+              className="routine-time-presets"
+              role="group"
+              aria-label={t("常用时间")}
+            >
+              {ROUTINE_TIME_PRESETS.map(([h, m]) => {
+                const active = scheduleHour === h && scheduleMinute === m;
+                const label = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+                return (
+                  <button
+                    key={label}
+                    type="button"
+                    className={`routine-time-chip${active ? " active" : ""}`}
+                    aria-pressed={active}
+                    onClick={() => {
+                      setScheduleHour(h);
+                      setScheduleMinute(m);
+                    }}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
         <footer>
           <button type="button" className="secondary-button" onClick={onClose}>
             {" " + t("取消") + " "}

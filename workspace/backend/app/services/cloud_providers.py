@@ -9,9 +9,10 @@ uses the openai library with a per-provider base_url.
 import base64
 import logging
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
-from openai import AsyncOpenAI
+if TYPE_CHECKING:
+    from openai import AsyncOpenAI
 
 logger = logging.getLogger(__name__)
 
@@ -438,7 +439,9 @@ async def _refresh_google_token(refresh_token: str) -> str:
         return r.json()["access_token"]
 
 
-def _make_client(api_key: str, provider: str, base_url_override: Optional[str] = None, timeout: float = 120) -> AsyncOpenAI:
+def _make_client(api_key: str, provider: str, base_url_override: Optional[str] = None, timeout: float = 120) -> "AsyncOpenAI":
+    from openai import AsyncOpenAI
+
     kwargs: dict = {"api_key": api_key, "timeout": timeout}
     if base_url_override:
         base_url = base_url_override.rstrip("/")

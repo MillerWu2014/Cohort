@@ -16,6 +16,12 @@ it("keeps the right panel on screen in the narrow overlay layout", () => {
   expect(p.artifacts).toBeLessThanOrEqual(568);
   expect(p.sidebar).toBeLessThanOrEqual(240);
 });
+it("expands artifacts max width when sidebar is collapsed", () => {
+  const expanded = panelLayout({ sidebar: 320, artifacts: 900 }, 1100, true, false);
+  const collapsed = panelLayout({ sidebar: 320, artifacts: 900 }, 1100, true, true);
+  expect(collapsed.artifactsMax).toBeGreaterThan(expanded.artifactsMax);
+  expect(collapsed.artifactsMax).toBe(740);
+});
 it("ignores invalid saved preferences and bounds unreasonable values", () => {
   expect(readPanelWidths(null)).toEqual(DEFAULT_PANELS);
   expect(readPanelWidths({ sidebar: NaN, artifacts: "wide" })).toEqual(

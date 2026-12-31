@@ -414,6 +414,36 @@ fn python_imports(path: &Path) -> bool {
         .map(|status| status.success())
         .unwrap_or(false)
 }
+fn bundled_python_fast_ready(path: &Path) -> bool {
+    // Bundled Python is smoke-tested at build time. Checking its site-packages
+    // directly avoids spawning a ~1.5s Python import subprocess on every boot.
+    let root = if cfg!(windows) {
+        path.parent()
+    } else {
+        path.parent().and_then(|bin| bin.parent())
+    };
+    let Some(root) = root else {
+        return python_imports(path);
+    };
+    let has_core = |site_packages: &Path| {
+        site_packages.join("fastapi").is_dir() && site_packages.join("uvicorn").is_dir()
+    };
+    if cfg!(windows) {
+        if has_core(&root.join("Lib/site-packages")) {
+            return true;
+        }
+    } else if let Ok(entries) = fs::read_dir(root.join("lib")) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            if name.to_string_lossy().starts_with("python3")
+                && has_core(&entry.path().join("site-packages"))
+            {
+                return true;
+            }
+        }
+    }
+    python_imports(path)
+}
 fn resolve_node(app: &tauri::AppHandle) -> Option<PathBuf> {
     if let Some(override_path) = std::env::var_os("OPENAGENTS_NODE").map(PathBuf::from) {
         if override_path.is_file() && node_version_ok(&override_path) {
@@ -421,9 +451,7 @@ fn resolve_node(app: &tauri::AppHandle) -> Option<PathBuf> {
         }
     }
     if let Some(bundled) = bundled_node(app) {
-        if node_version_ok(&bundled) {
-            return Some(bundled);
-        }
+        return Some(bundled);
     }
     for path in candidate_binaries(&["node"], "OPENAGENTS_NODE") {
         if node_version_ok(&path) {
@@ -445,6 +473,42 @@ fn resolve_node(app: &tauri::AppHandle) -> Option<PathBuf> {
 }
 fn launch_node(app: &tauri::AppHandle) -> PathBuf {
     resolve_node(app).unwrap_or_else(|| binary("node", "OPENAGENTS_NODE"))
+}
+fn path_with_dir(existing: Option<&std::ffi::OsStr>, dir: &Path) -> Option<std::ffi::OsString> {
+    if dir.as_os_str().is_empty() {
+        return None;
+    }
+    let mut dirs: Vec<PathBuf> = existing
+        .map(std::env::split_paths)
+        .map(|iter| iter.filter(|p| !p.as_os_str().is_empty()).collect())
+        .unwrap_or_default();
+    let already_present = dirs.iter().any(|entry| {
+        if cfg!(windows) {
+            entry
+                .to_string_lossy()
+                .eq_ignore_ascii_case(&dir.to_string_lossy())
+        } else {
+            entry == dir
+        }
+    });
+    if !already_present {
+        dirs.push(dir.to_path_buf());
+    }
+    std::env::join_paths(dirs).ok()
+}
+fn command_for_node(node: &Path) -> Command {
+    let mut command = Command::new(node);
+    hide_window(&mut command);
+    if let Some(dir) = node.parent().filter(|p| !p.as_os_str().is_empty()) {
+        if let Some(path) = path_with_dir(std::env::var_os("PATH").as_deref(), dir) {
+            command.env("PATH", path);
+        }
+    }
+    command
+}
+fn node_command(app: &tauri::AppHandle) -> Command {
+    let node = launch_node(app);
+    command_for_node(&node)
 }
 fn system_python_candidates() -> Vec<(PathBuf, (u32, u32))> {
     let names: &[&str] = if cfg!(windows) {
@@ -480,7 +544,7 @@ fn launch_python(app: &tauri::AppHandle) -> PathBuf {
         }
     }
     if let Some(bundled) = bundled_python(app) {
-        if python_imports(&bundled) {
+        if bundled_python_fast_ready(&bundled) {
             return bundled;
         }
     }
@@ -542,9 +606,11 @@ fn runtime_report(app: &tauri::AppHandle) -> RuntimeReport {
         .is_some_and(|b| resolved_node.as_ref() == Some(b));
 
     let bundled_py = bundled_python(app);
-    let bundled_py_ready = bundled_py.as_ref().is_some_and(|p| python_imports(p));
+    let bundled_py_ready = bundled_py
+        .as_ref()
+        .is_some_and(|p| bundled_python_fast_ready(p));
     let managed = managed_python();
-    let managed_ready = managed.is_file() && python_imports(&managed);
+    let managed_ready = !bundled_py_ready && managed.is_file() && python_imports(&managed);
     let system_ready = if bundled_py_ready || managed_ready {
         None
     } else {
@@ -566,9 +632,10 @@ fn runtime_report(app: &tauri::AppHandle) -> RuntimeReport {
             .or_else(|| managed.is_file().then_some(managed.clone()))
             .or_else(system_python)
     };
-    let python = resolved_python
-        .as_ref()
-        .is_some_and(|p| python_version_ok(p));
+    let python = bundled_py_ready
+        || resolved_python
+            .as_ref()
+            .is_some_and(|p| python_version_ok(p));
     RuntimeReport {
         node: resolved_node.is_some(),
         python,
@@ -580,8 +647,10 @@ fn runtime_report(app: &tauri::AppHandle) -> RuntimeReport {
     }
 }
 #[tauri::command]
-fn runtime_status(app: tauri::AppHandle) -> RuntimeReport {
-    runtime_report(&app)
+async fn runtime_status(app: tauri::AppHandle) -> Result<RuntimeReport, String> {
+    tauri::async_runtime::spawn_blocking(move || runtime_report(&app))
+        .await
+        .map_err(|e| e.to_string())
 }
 fn validate_https_url(raw: &str) -> Result<&str, String> {
     let url = raw.trim();
@@ -882,9 +951,9 @@ fn prepare_storage(_app: &tauri::AppHandle) -> Result<(), String> {
 }
 fn healthy() -> bool {
     reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(1))
+        .timeout(Duration::from_millis(500))
         .build()
-        .and_then(|c| c.get(format!("{API_ORIGIN}/v1/local/project")).send())
+        .and_then(|c| c.get(format!("{API_ORIGIN}/health")).send())
         .map(|r| r.status().is_success())
         .unwrap_or(false)
 }
@@ -902,6 +971,8 @@ fn start_api_inner(app: &tauri::AppHandle, runtime: &Runtime) -> Result<(), Stri
     let backend = source(app, "backend")?;
     let database = db_path(app)?;
     let root = teams_root();
+    let pycache_dir = root.join("cache/pycache");
+    let _ = fs::create_dir_all(&pycache_dir);
     let mut command = Command::new(launch_python(app));
     hide_window(&mut command);
     command
@@ -916,7 +987,7 @@ fn start_api_inner(app: &tauri::AppHandle, runtime: &Runtime) -> Result<(), Stri
         ])
         .current_dir(&backend)
         .env("PYTHONNOUSERSITE", "1")
-        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .env("PYTHONPYCACHEPREFIX", &pycache_dir)
         .env("PYTHONUTF8", "1")
         .env("DATABASE_URL", format!("sqlite:///{}", database.display()))
         .env("FILE_STORAGE_BACKEND", "local")
@@ -951,11 +1022,11 @@ fn start_api_inner(app: &tauri::AppHandle, runtime: &Runtime) -> Result<(), Stri
             .map_err(|e| format!("无法启动 Python API：{e}"))?,
     );
     drop(services);
-    for _ in 0..80 {
+    for _ in 0..250 {
         if healthy() {
             return Ok(());
         }
-        std::thread::sleep(Duration::from_millis(250));
+        std::thread::sleep(Duration::from_millis(80));
     }
     Err("本地 API 启动超时，请检查 Python 后端依赖".into())
 }
@@ -972,8 +1043,7 @@ async fn start_api(app: tauri::AppHandle, state: State<'_, Runtime>) -> Result<(
 fn bridge(app: &tauri::AppHandle, action: &str, payload: Value) -> Result<Value, String> {
     let script = source(app, "agent-connector")?.join("src/desktop-bridge.cjs");
     let root = teams_root();
-    let mut command = Command::new(launch_node(app));
-    hide_window(&mut command);
+    let mut command = node_command(app);
     command
         .arg(script)
         .env("OPENAGENTS_ENDPOINT", API_ORIGIN)
@@ -1057,8 +1127,7 @@ fn start_connector(app: &tauri::AppHandle, runtime: &Runtime) -> Result<(), Stri
         } else {
             let script = source(app, "agent-connector")?.join("src/desktop-bridge.cjs");
             let root = teams_root();
-            let mut command = Command::new(launch_node(app));
-            hide_window(&mut command);
+            let mut command = node_command(app);
             command
                 .args([script.to_string_lossy().as_ref(), "daemon"])
                 .env("OPENAGENTS_ENDPOINT", API_ORIGIN)
@@ -1171,6 +1240,10 @@ async fn connector_login(app: tauri::AppHandle, payload: Value) -> Result<(), St
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis();
+        let node_dir = launch_node(&app)
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map(Path::to_path_buf);
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -1178,6 +1251,12 @@ async fn connector_login(app: tauri::AppHandle, payload: Value) -> Result<(), St
             use std::os::unix::process::ExitStatusExt;
             let file = folder.join(format!("login-{stamp}.command"));
             let mut script = format!("#!/bin/sh\ncd {} || exit 1\n", shell_quote(directory));
+            if let Some(dir) = node_dir.as_deref() {
+                script.push_str(&format!(
+                    "export PATH=\"${{PATH:+$PATH:}}\"{}\n",
+                    shell_quote(dir.to_string_lossy().as_ref())
+                ));
+            }
             if let Some(variables) = plan["clearEnv"].as_array() {
                 for name in variables.iter().filter_map(Value::as_str) {
                     if name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
@@ -1230,6 +1309,12 @@ async fn connector_login(app: tauri::AppHandle, payload: Value) -> Result<(), St
             let quote = |v: &str| format!("'{}'", v.replace('\'', "''"));
             let file = folder.join(format!("login-{stamp}.ps1"));
             let mut script = format!("Set-Location -LiteralPath {}\n", quote(directory));
+            if let Some(dir) = node_dir.as_deref() {
+                script.push_str(&format!(
+                    "$env:PATH = \"$env:PATH;\" + {}\n",
+                    quote(dir.to_string_lossy().as_ref())
+                ));
+            }
             if let Some(variables) = plan["clearEnv"].as_array() {
                 for name in variables.iter().filter_map(Value::as_str) {
                     if name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
@@ -1541,13 +1626,24 @@ pub fn run() {
                 .build(app)?;
             let handle = app.handle().clone();
             std::thread::spawn(move || {
-                if let Err(e) = start_api_inner(&handle, &handle.state::<Runtime>()) {
-                    eprintln!("{e}");
+                match start_api_inner(&handle, &handle.state::<Runtime>()) {
+                    Ok(()) => {
+                        let _ = handle.emit("api-ready", true);
+                    }
+                    Err(e) => {
+                        eprintln!("{e}");
+                        let _ = handle.emit("api-error", e);
+                    }
                 }
                 // Agents only see a mention while their adapter is polling.
                 // Quitting the app stops the connector; the next launch brings it back.
-                if let Err(e) = start_connector(&handle, &handle.state::<Runtime>()) {
-                    eprintln!("{e}");
+                match start_connector(&handle, &handle.state::<Runtime>()) {
+                    Ok(()) => {
+                        let _ = handle.emit("connector-ready", true);
+                    }
+                    Err(e) => {
+                        eprintln!("{e}");
+                    }
                 }
             });
             Ok(())
@@ -1710,5 +1806,27 @@ d=sqlite3.connect(dst); assert d.execute('select body from messages').fetchone()
         assert_eq!(strip_windows_verbatim_str("/Users/miller/project"), None);
         let too_long = format!(r"\\?\D:\{}", "a".repeat(250));
         assert_eq!(strip_windows_verbatim_str(&too_long), None);
+    }
+    #[test]
+    fn appends_node_dir_to_path_without_duplicates() {
+        let bundled = Path::new("/Applications/Cohort.app/Contents/Resources/runtime/node/bin");
+        let existing = std::env::join_paths([Path::new("/usr/bin"), Path::new("/bin")]).unwrap();
+        let updated = path_with_dir(Some(existing.as_os_str()), bundled).unwrap();
+        let parts: Vec<PathBuf> = std::env::split_paths(&updated).collect();
+        assert_eq!(
+            parts,
+            vec![
+                PathBuf::from("/usr/bin"),
+                PathBuf::from("/bin"),
+                bundled.to_path_buf(),
+            ]
+        );
+        let deduped = path_with_dir(Some(updated.as_os_str()), bundled).unwrap();
+        assert_eq!(deduped, updated);
+        let from_empty = path_with_dir(None, bundled).unwrap();
+        assert_eq!(
+            std::env::split_paths(&from_empty).collect::<Vec<_>>(),
+            vec![bundled.to_path_buf()]
+        );
     }
 }
