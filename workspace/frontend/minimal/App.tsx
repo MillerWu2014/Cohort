@@ -2961,29 +2961,44 @@ export default function App() {
                           })}
                           <span>{time(item.message.createdAt)}</span>
                         </div>
-                      ) : (
+                      ) : (() => {
+                        const own = isOwnMessage(item.message, selfEmail);
+                        const speaker =
+                          item.message.senderType === "human"
+                            ? own
+                              ? selfName
+                              : item.message.senderName || t("我")
+                            : selectedLabel(item.message.senderName);
+                        const attachments = Array.isArray(
+                          item.message.metadata?.attachments,
+                        )
+                          ? (item.message.metadata.attachments as {
+                              fileId?: string;
+                              file_id?: string;
+                              filename: string;
+                            }[])
+                          : [];
+                        const showBubble =
+                          item.message.content.trim().length > 0 ||
+                          attachments.length === 0;
+                        return (
                         <article
                           key={item.message.messageId}
                           data-ui-message
                           data-message-id={item.message.messageId}
-                          data-message-speaker={
-                            item.message.senderType === "human"
-                              ? isOwnMessage(item.message, selfEmail)
-                                ? selfName
-                                : item.message.senderName || t("我")
-                              : selectedLabel(item.message.senderName)
-                          }
+                          data-message-speaker={speaker}
                           data-turn={markerIds.has(item.message.messageId) ? item.message.messageId : undefined}
-                          className={`message ${item.message.senderType === "human" ? "human" : "agent"}${highlightedMessageId === item.message.messageId ? " is-search-target" : ""}`}
+                          className={`message ${
+                            item.message.senderType === "human"
+                              ? own
+                                ? "human own"
+                                : "human peer"
+                              : "agent"
+                          }${highlightedMessageId === item.message.messageId ? " is-search-target" : ""}`}
                         >
                           <div className="message-avatar">
                             {item.message.senderType === "human" ? (
-                              Array.from(
-                                (isOwnMessage(item.message, selfEmail)
-                                  ? selfName
-                                  : item.message.senderName || t("我")
-                                ).trim(),
-                              )[0]
+                              Array.from(speaker.trim())[0]
                             ) : (
                               <AgentIcon
                                 type={
@@ -2997,13 +3012,7 @@ export default function App() {
                           </div>
                           <div className="message-body">
                             <div className="message-meta">
-                              <strong>
-                                {item.message.senderType === "human"
-                                  ? isOwnMessage(item.message, selfEmail)
-                                    ? selfName
-                                    : item.message.senderName || t("我")
-                                  : selectedLabel(item.message.senderName)}
-                              </strong>
+                              <strong>{speaker}</strong>
                               <span>
                                 {item.message.senderType !== "human" &&
                                   (agents.find(
@@ -3019,22 +3028,19 @@ export default function App() {
                               until={item.message.createdAt}
                               agents={mentionAgents}
                             />
-                            <Markdown
-                              content={item.message.content}
-                              agents={mentionAgents}
-                            />
+                            {showBubble && (
+                              <Markdown
+                                content={item.message.content}
+                                agents={mentionAgents}
+                              />
+                            )}
                             {(item.message.messageType || "chat") === "chat" && !item.message.metadata?.recalled && <ChatMessageActions
                               message={item.message}
                               onQuote={() =>
                                 composerRef.current?.appendQuote(
                                   item.message.content,
                                   {
-                                    speaker:
-                                      item.message.senderType === "human"
-                                        ? isOwnMessage(item.message, selfEmail)
-                                          ? selfName
-                                          : item.message.senderName || t("我")
-                                        : selectedLabel(item.message.senderName),
+                                    speaker,
                                     messageId: item.message.messageId,
                                   },
                                 )
@@ -3051,28 +3057,25 @@ export default function App() {
                               }
                               participants={activeSession?.participants || []}
                             />
-                            {Array.isArray(item.message.metadata?.attachments) &&
-                              (
-                                item.message.metadata.attachments as {
-                                  fileId?: string;
-                                  file_id?: string;
-                                  filename: string;
-                                }[]
-                              ).map((f, i) => (
-                                <FileContextTarget key={i} target={{ fileId: f.fileId || f.file_id, name: f.filename }}>
-                                <button
-                                  className="attachment"
-                                  key={i}
-                                  onClick={() => openArtifact({ fileId: f.fileId || f.file_id, filename: f.filename })}
-                                >
-                                  <FileText size={15} />
-                                  {f.filename}
-                                </button>
-                                </FileContextTarget>
-                              ))}
+                            {attachments.length > 0 && (
+                              <div className="message-attachments">
+                                {attachments.map((f, i) => (
+                                  <FileContextTarget key={i} target={{ fileId: f.fileId || f.file_id, name: f.filename }}>
+                                  <button
+                                    className="attachment"
+                                    onClick={() => openArtifact({ fileId: f.fileId || f.file_id, filename: f.filename })}
+                                  >
+                                    <FileText size={15} />
+                                    {f.filename}
+                                  </button>
+                                  </FileContextTarget>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         </article>
-                      ),
+                        );
+                      })(),
                     )}
                     {waiting.map(({ agent, message, stopState }) => <div key={`${message.messageId}/${agent}`} className="agent-waiting">
                       <ThinkingLoader
