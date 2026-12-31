@@ -101,6 +101,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             workspace/frontend/src-tauri/target/${{ matrix.target }}/release
+            !workspace/frontend/src-tauri/target/${{ matrix.target }}/release/bundle
           key: ${{ matrix.id }}-rust-1.98.1-${{ hashFiles('workspace/frontend/src-tauri/Cargo.lock', 'workspace/frontend/src-tauri/Cargo.toml') }}
       - name: Install Linux bundling libraries
         if: runner.os == 'Linux'
@@ -128,7 +129,9 @@ jobs:
         run: cargo test --manifest-path workspace/frontend/src-tauri/Cargo.toml --locked --release --lib
       - name: Build unsigned deployment packages
         working-directory: workspace/frontend
-        run: npm run desktop:build -- --ci --no-sign --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} -- --locked
+        run: |
+          rm -rf "src-tauri/target/${CARGO_BUILD_TARGET}/release/bundle"
+          npm run desktop:build -- --ci --no-sign --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} -- --locked
       - name: Collect deployment packages
         env:
           TARGET: ${{ matrix.target }}
@@ -152,6 +155,7 @@ jobs:
               cp "${root}"/deb/*.deb "${root}"/rpm/*.rpm "${root}"/appimage/*.AppImage artifacts/
               ;;
           esac
+          rm -rf "${root}"
           python3 - <<'PY'
           import hashlib
           import os
