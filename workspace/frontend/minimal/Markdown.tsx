@@ -57,6 +57,66 @@ function mentionPlugin(agents: MentionAgent[]) {
     }
   };
 }
+const HIGHLIGHT_CACHE_MAX = 250;
+const highlightCache = new Map<string, string>();
+
+function readHighlightCache(key: string): string {
+  const hit = highlightCache.get(key);
+  if (hit === undefined) return "";
+  highlightCache.delete(key);
+  highlightCache.set(key, hit);
+  return hit;
+}
+
+function writeHighlightCache(key: string, value: string): void {
+  if (highlightCache.has(key)) highlightCache.delete(key);
+  highlightCache.set(key, value);
+  while (highlightCache.size > HIGHLIGHT_CACHE_MAX) {
+    const oldest = highlightCache.keys().next().value;
+    if (oldest === undefined) break;
+    highlightCache.delete(oldest);
+  }
+}
+
+function Pre({ children }: { children?: ReactNode }) {
+  return <div className="code-wrap">{children}</div>;
+}
+
+function MarkdownAnchor({
+  href,
+  children,
+}: {
+  href?: string;
+  children?: ReactNode;
+}) {
+  const openLink = useContext(MarkdownLinkContext);
+  const fileMenu = useFileMenu();
+  if (href?.startsWith("mention:")) {
+    return <span className="agent-mention">{children}</span>;
+  }
+  const fileLink = isDocumentLinkHref(href);
+  return (
+    <a
+      className={fileLink ? "file-link" : undefined}
+      onContextMenu={(event) => {
+        if (fileLink && href) fileMenu?.(event, { href });
+      }}
+      href={href}
+      target={fileLink ? undefined : "_blank"}
+      rel={fileLink ? undefined : "noopener noreferrer"}
+      onClick={(event) => {
+        if (openLink && href && fileLink) {
+          event.preventDefault();
+          openLink(href);
+        }
+      }}
+    >
+      {fileLink && <FileText size={12} aria-hidden="true" />}
+      {children}
+    </a>
+  );
+}
+
 function Code({
   children,
   className,
@@ -67,23 +127,34 @@ function Code({
   const { t } = useI18n();
   const text = String(children ?? "").replace(/\n$/, "");
   const lang = className?.replace("language-", "");
-  const [html, setHtml] = useState("");
+  const cacheKey = lang ? `${lang}\0${text}` : "";
+  const [html, setHtml] = useState(() =>
+    cacheKey ? readHighlightCache(cacheKey) : "",
+  );
   useEffect(() => {
+    if (!lang) {
+      setHtml("");
+      return;
+    }
+    const cached = readHighlightCache(cacheKey);
+    if (cached) {
+      setHtml(cached);
+      return;
+    }
     let cancelled = false;
-    setHtml("");
-    if (lang)
-      void import("./highlight")
-        .then(async ({ highlight }) => {
-          const value = await highlight(text, lang);
-          if (!cancelled) setHtml(value);
-        })
-        .catch(() => {
-          if (!cancelled) setHtml("");
-        });
+    void import("./highlight")
+      .then(async ({ highlight }) => {
+        const value = await highlight(text, lang);
+        writeHighlightCache(cacheKey, value);
+        if (!cancelled) setHtml(value);
+      })
+      .catch(() => {
+        if (!cancelled) setHtml("");
+      });
     return () => {
       cancelled = true;
     };
-  }, [text, lang]);
+  }, [text, lang, cacheKey]);
   if (!lang) return <code>{children}</code>;
   return (
     <span className="code-block">
@@ -103,6 +174,13 @@ function Code({
     </span>
   );
 }
+
+const MARKDOWN_COMPONENTS = {
+  code: Code,
+  pre: Pre,
+  a: MarkdownAnchor,
+};
+
 export const Markdown = memo(function Markdown({
   content,
   agents = [],
@@ -110,8 +188,6 @@ export const Markdown = memo(function Markdown({
   content: string;
   agents?: MentionAgent[];
 }) {
-  const openLink = useContext(MarkdownLinkContext);
-  const fileMenu = useFileMenu();
   const agentKey = agents
     .map((a) => `${a.agentName}\0${a.displayName || ""}`)
     .join("\n");
@@ -132,36 +208,7 @@ export const Markdown = memo(function Markdown({
             ? url
             : defaultUrlTransform(url)
         }
-        components={{
-          code: Code,
-          pre: ({ children }) => <div className="code-wrap">{children}</div>,
-          a: ({ href, children }) => {
-            if (href?.startsWith("mention:")) {
-              return <span className="agent-mention">{children}</span>;
-            }
-            const fileLink = isDocumentLinkHref(href);
-            return (
-              <a
-                className={fileLink ? "file-link" : undefined}
-                onContextMenu={(event) => {
-                  if (fileLink && href) fileMenu?.(event, { href });
-                }}
-                href={href}
-                target={fileLink ? undefined : "_blank"}
-                rel={fileLink ? undefined : "noopener noreferrer"}
-                onClick={(event) => {
-                  if (openLink && href && fileLink) {
-                    event.preventDefault();
-                    openLink(href);
-                  }
-                }}
-              >
-                {fileLink && <FileText size={12} aria-hidden="true" />}
-                {children}
-              </a>
-            );
-          },
-        }}
+        components={MARKDOWN_COMPONENTS}
       >
         {processed}
       </ReactMarkdown>

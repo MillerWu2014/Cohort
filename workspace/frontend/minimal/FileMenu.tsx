@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useRef,
@@ -111,22 +112,21 @@ export function FileMenuProvider({
       if (request === version.current) setBusy(false);
     }
   };
+  const showMenu = useCallback<ShowMenu>((event, target) => {
+    event.preventDefault();
+    event.stopPropagation();
+    ++version.current;
+    setBusy(false);
+    setError("");
+    setApps(null);
+    setMenu({
+      x: Math.max(8, Math.min(event.clientX, window.innerWidth - 288)),
+      y: Math.max(8, Math.min(event.clientY, window.innerHeight - 360)),
+      target,
+    });
+  }, []);
   return (
-    <Context.Provider
-      value={(event, target) => {
-        event.preventDefault();
-        event.stopPropagation();
-        ++version.current;
-        setBusy(false);
-        setError("");
-        setApps(null);
-        setMenu({
-          x: Math.max(8, Math.min(event.clientX, window.innerWidth - 288)),
-          y: Math.max(8, Math.min(event.clientY, window.innerHeight - 360)),
-          target,
-        });
-      }}
-    >
+    <Context.Provider value={showMenu}>
       {children}
       {menu && (
         <div

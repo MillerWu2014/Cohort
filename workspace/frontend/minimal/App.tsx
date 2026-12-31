@@ -1638,6 +1638,11 @@ export default function App() {
       }
     });
   };
+  const openDocumentRef = useRef(openDocument);
+  openDocumentRef.current = openDocument;
+  const stableOpenDocument = useCallback((href: string) => {
+    openDocumentRef.current(href);
+  }, []);
   const resolveMenuFile = async (target: FileTarget): Promise<string> => {
     if (!project || !client) throw new Error(t("当前项目中未找到此文档"));
     if (target.relative !== undefined) return native<string>("file_path", { root: project.directory || device?.defaultDirectory, relative: target.relative });
@@ -1902,7 +1907,7 @@ export default function App() {
   };
   return (
     <FileMenuProvider key={activeSlug} resolve={resolveMenuFile}>
-    <MarkdownLinkContext.Provider value={openDocument}>
+    <MarkdownLinkContext.Provider value={stableOpenDocument}>
     <div
       className="app-shell"
       style={
