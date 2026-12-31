@@ -354,7 +354,7 @@ export const english: Record<string, string> = {
   "绑定本地工作目录，一步进入协作。":
     "Bind a local working directory and start collaborating.",
   项目名称: "Project name",
-  "例如：openagents-diy": "For example: openagents-diy",
+  "例如：Cohort": "For example: Cohort",
   本地工作目录: "Local working directory",
   选择文件夹: "Choose folder",
   "被授权的本机智能体将以该目录作为工作路径。":
@@ -417,7 +417,7 @@ export const english: Record<string, string> = {
   浅色: "Light",
   深色: "Dark",
   跟随系统: "System",
-  "开机时启动 AgentTeams": "Start AgentTeams at login",
+  "开机时启动 Cohort": "Start Cohort at login",
   开机自启: "Start at login",
   关闭窗口时最小化到系统托盘:
     "Minimize to the system tray when closing the window",
@@ -708,8 +708,8 @@ export const english: Record<string, string> = {
   项目排序: "Sort projects",
   加入他人项目: "Join another project",
   已从剪贴板自动识别邀请链接: "Detected invitation link from clipboard",
-  "AgentTeams 默认": "AgentTeams Default",
-  "AgentTeams 深色": "AgentTeams Dark",
+  "Cohort 默认": "Cohort Default",
+  "Cohort 深色": "Cohort Dark",
   暖白极简: "Warm minimal white",
   清爽工程: "Crisp engineering",
   暖纸护眼: "Warm Paper",

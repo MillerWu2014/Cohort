@@ -16,7 +16,7 @@ def test_named_join_from_the_network(monkeypatch):
         json={"role": "member"},
         headers={"X-Workspace-Token": token},
     ).json()["data"]
-    assert inv["url"].startswith("agentteams://join?")
+    assert inv["url"].startswith("cohort://join?")
     assert f"code={inv['code']}" in inv["url"]
     assert token not in inv["url"]
 

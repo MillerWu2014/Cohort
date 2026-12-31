@@ -2,7 +2,7 @@ import { describe, expect, it, vi, afterEach } from "vitest";
 import { extractInviteLink, parseInvite, projectApi } from "./api";
 afterEach(() => vi.unstubAllGlobals());
 describe("LAN conversation invitations", () => {
-  it.each(["agentteams", "openagents"])(
+  it.each(["cohort", "agentteams", "openagents"])(
     "accepts %s invitations and keeps the code separate from the endpoint",
     (scheme) => {
       expect(
@@ -25,6 +25,13 @@ describe("LAN conversation invitations", () => {
     expect(() => parseInvite(value)).toThrow(),
   );
   it("extracts valid LAN invite links from clipboard text and rejects invalid ones", () => {
+    expect(
+      extractInviteLink(
+        "来加入项目：cohort://join?host=192.168.1.24&port=18765&code=abcdefghijklmnop。",
+      ),
+    ).toBe(
+      "cohort://join?host=192.168.1.24&port=18765&code=abcdefghijklmnop",
+    );
     expect(
       extractInviteLink(
         "来加入项目：agentteams://join?host=192.168.1.24&port=18765&code=abcdefghijklmnop。",

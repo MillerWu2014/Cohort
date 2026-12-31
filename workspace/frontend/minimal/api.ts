@@ -97,7 +97,7 @@ export function parseInvite(value: string): {
 } {
   const url = new URL(value);
   if (
-    !["agentteams:", "openagents:"].includes(url.protocol) ||
+    !["cohort:", "agentteams:", "openagents:"].includes(url.protocol) ||
     url.hostname !== "join"
   )
     throw new Error(
@@ -129,7 +129,7 @@ export function parseInvite(value: string): {
   return { endpoint: `http://${host}:${port}`, code };
 }
 export function extractInviteLink(raw: string): string | null {
-  const match = /(?:agentteams|openagents):\/\/join\?[^\s"'<>]+/i.exec(
+  const match = /(?:cohort|agentteams|openagents):\/\/join\?[^\s"'<>]+/i.exec(
     raw || "",
   );
   if (!match) return null;

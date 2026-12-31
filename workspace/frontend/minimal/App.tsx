@@ -352,7 +352,7 @@ export default function App() {
       cancelled = false;
     const receive = (urls: string[]) => {
       const value = urls.find((url) =>
-        /^(agentteams|openagents):\/\/join(?:\?|$)/i.test(url),
+        /^(cohort|agentteams|openagents):\/\/join(?:\?|$)/i.test(url),
       );
       if (value && !cancelled) {
         setJoinUrl(value);

@@ -1232,7 +1232,7 @@ async fn connector_login(app: tauri::AppHandle, payload: Value) -> Result<(), St
                 }
             }
             script.push_str(&format!(
-                "{} {}\nprintf '\\n授权流程结束，请返回 AgentTeams 重新检测。\\n'\nrm -- {}\n",
+                "{} {}\nprintf '\\n授权流程结束，请返回 Cohort 重新检测。\\n'\nrm -- {}\n",
                 shell_quote(executable),
                 args.iter()
                     .map(|a| shell_quote(a))
@@ -1286,7 +1286,7 @@ async fn connector_login(app: tauri::AppHandle, payload: Value) -> Result<(), St
                 }
             }
             script.push_str(&format!(
-                "& {} {}\nRead-Host '完成后返回 AgentTeams 重新检测'\n",
+                "& {} {}\nRead-Host '完成后返回 Cohort 重新检测'\n",
                 quote(executable),
                 args.iter().map(|a| quote(a)).collect::<Vec<_>>().join(" ")
             ));
@@ -1407,9 +1407,9 @@ fn tray_menu(
         app,
         "show",
         if zh {
-            "打开 AgentTeams"
+            "打开 Cohort"
         } else {
-            "Open AgentTeams"
+            "Open Cohort"
         },
         true,
         None::<&str>,
@@ -1562,7 +1562,7 @@ pub fn run() {
             } else {
                 tray.icon(icon)
             };
-            tray.tooltip("AgentTeams")
+            tray.tooltip("Cohort")
                 .menu(&menu)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "quit" => app.exit(0),
@@ -1603,7 +1603,7 @@ pub fn run() {
             }
         })
         .build(tauri::generate_context!())
-        .expect("Unable to build AgentTeams")
+        .expect("Unable to build Cohort")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 cleanup(&app.state::<Runtime>());

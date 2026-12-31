@@ -1,4 +1,4 @@
-name: AgentTeams Desktop
+name: Cohort Desktop
 
 on:
   push:
@@ -141,8 +141,8 @@ jobs:
           case "${RUNNER_OS}" in
             macOS)
               ditto -c -k --sequesterRsrc --keepParent \
-                "${root}/macos/AgentTeams.app" \
-                "artifacts/AgentTeams-${ARTIFACT}.app.zip"
+                "${root}/macos/Cohort.app" \
+                "artifacts/Cohort-${ARTIFACT}.app.zip"
               cp "${root}"/dmg/*.dmg artifacts/
               ;;
             Windows)
@@ -166,13 +166,13 @@ jobs:
           (folder / f"SHA256SUMS-{name}.txt").write_text("\n".join(lines) + "\n")
           PY
           {
-            echo "## AgentTeams ${LABEL}"
+            echo "## Cohort ${LABEL}"
             echo "Unsigned self-contained deployment packages (with bundled Python 3.13 + Node 22 LTS) and SHA256 checksums are attached as workflow artifacts."
             echo "See BUILDING.md in this commit for installation and runtime details."
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: AgentTeams-${{ matrix.id }}-${{ github.sha }}
+          name: Cohort-${{ matrix.id }}-${{ github.sha }}
           path: artifacts/
           if-no-files-found: error
           retention-days: 14
@@ -189,7 +189,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
-          pattern: AgentTeams-*
+          pattern: Cohort-*
           path: release-assets
           merge-multiple: true
       - name: Publish the deployment packages
