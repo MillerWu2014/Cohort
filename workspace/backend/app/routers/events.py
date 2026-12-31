@@ -1189,10 +1189,31 @@ def _poll_events_impl(
                 )
 
         if search:
-            # Search within payload JSON for content field (works with both JSONB and JSON)
-            query = query.where(
-                cast(EventRecord.payload, Text).ilike(f"%{search}%")
+            # Extract JSON content string so SQLite unescapes \uXXXX Unicode
+            # sequences and both SQLite/PostgreSQL search message text only.
+            escaped = (
+                search.replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_")
             )
+            query = query.where(
+                EventRecord.payload["content"].as_string().ilike(
+                    f"%{escaped}%", escape="\\"
+                )
+            )
+            if not channel and not target:
+                inactive_channels = db.execute(
+                    select(Channel.name).where(
+                        Channel.workspace_id == workspace_id,
+                        Channel.status.in_(("archived", "deleted")),
+                    )
+                ).scalars().all()
+                if inactive_channels:
+                    query = query.where(
+                        EventRecord.target.notin_(
+                            [f"channel/{name}" for name in inactive_channels]
+                        )
+                    )
 
         # Head-cursor snapshot for target_agents polls. When we filter to one
         # agent's events, the last *returned* event can lag far behind the stream

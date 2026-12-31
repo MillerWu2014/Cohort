@@ -3,6 +3,7 @@ export type View = "chat" | "files" | "routines" | "skills";
 export type InspectorTab = "artifacts" | "files" | "members";
 export type Overlay =
   | null
+  | "search"
   | "project"
   | "convert"
   | "agents"

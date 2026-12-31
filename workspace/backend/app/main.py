@@ -470,18 +470,20 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error("LIFESPAN: database import failed: %s", e)
 
-    # Sync the curated Skill catalog once at boot, never from anonymous GET
-    # requests. The bootstrap takes a PostgreSQL advisory transaction lock, so
-    # rolling deploys and multi-worker startup cannot race on unique slugs.
-    try:
-        from app.skill_registry import bootstrap_builtin_registry
-        await asyncio.to_thread(bootstrap_builtin_registry)
-    except Exception as e:
-        # Keep the rest of Workspace available if a deployment starts before
-        # migration 087 is applied; Registry endpoints will simply be empty.
-        logger.error("LIFESPAN: skill registry bootstrap failed: %s", e)
-
     background_tasks = []
+
+    # Sync the curated Skill catalog once at boot in the background so Uvicorn
+    # can accept /health and initial project requests immediately on cold start.
+    async def _bootstrap_registry_bg():
+        try:
+            from app.skill_registry import bootstrap_builtin_registry
+            await asyncio.to_thread(bootstrap_builtin_registry)
+        except Exception as e:
+            # Keep the rest of Workspace available if a deployment starts before
+            # migration 087 is applied; Registry endpoints will simply be empty.
+            logger.error("LIFESPAN: skill registry bootstrap failed: %s", e)
+
+    background_tasks.append(asyncio.create_task(_bootstrap_registry_bg()))
     # Additional HTTP replicas can share the database/cache without adding
     # schedulers. At least one deployment must retain background jobs.
     if os.environ.get("BACKGROUND_JOBS_ENABLED", "true").strip().lower() in ("1", "true", "yes"):

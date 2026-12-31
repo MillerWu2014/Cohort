@@ -6,6 +6,7 @@ export function panelLayout(
   preferred: PanelWidths,
   viewport: number,
   open: boolean,
+  sidebarCollapsed = false,
 ) {
   const overlay = viewport <= 800;
   const sidebarMin = viewport < 600 ? 160 : 180;
@@ -14,9 +15,10 @@ export function panelLayout(
     Math.min(480, viewport - 360 - (open && !overlay ? 260 : 0)),
   );
   const sidebar = clamp(preferred.sidebar, sidebarMin, sidebarMax);
+  const effectiveSidebar = sidebarCollapsed ? 0 : sidebar;
   const artifactsMax = Math.max(
     260,
-    Math.min(900, overlay ? viewport - 32 : viewport - sidebar - 360),
+    Math.min(900, overlay ? viewport - 32 : viewport - effectiveSidebar - 360),
   );
   return {
     sidebar,

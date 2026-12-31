@@ -8,7 +8,11 @@ import {
   groupProjectsForSidebar,
   isMacPlatform,
   isNewSessionShortcut,
+  isSearchShortcut,
+  isSidebarToggleShortcut,
   newSessionShortcutLabel,
+  searchShortcutLabel,
+  sidebarToggleShortcutLabel,
   sortProjectsForSidebar,
   sortSessionsByActivity,
 } from "./sidebar-tree";
@@ -125,5 +129,37 @@ describe("sidebar-tree helpers", () => {
     expect(clampSidebarSplit(98)).toBe(85);
     expect(clampSidebarSplit(55.4)).toBe(55);
     expect(clampSidebarSplit(Number.NaN)).toBe(DEFAULT_SIDEBAR_SPLIT);
+  });
+
+  it("matches Cmd/Ctrl+K search and Cmd/Ctrl+B sidebar toggle shortcuts", () => {
+    expect(searchShortcutLabel(true)).toBe("⌘K");
+    expect(searchShortcutLabel(false)).toBe("Ctrl+K");
+    expect(sidebarToggleShortcutLabel(true)).toBe("⌘B");
+    expect(sidebarToggleShortcutLabel(false)).toBe("Ctrl+B");
+
+    expect(
+      isSearchShortcut(
+        { key: "k", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false },
+        true,
+      ),
+    ).toBe(true);
+    expect(
+      isSearchShortcut(
+        { key: "K", metaKey: false, ctrlKey: true, altKey: false, shiftKey: false },
+        false,
+      ),
+    ).toBe(true);
+    expect(
+      isSidebarToggleShortcut(
+        { key: "b", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false },
+        true,
+      ),
+    ).toBe(true);
+    expect(
+      isSidebarToggleShortcut(
+        { key: "b", metaKey: false, ctrlKey: true, altKey: false, shiftKey: false },
+        false,
+      ),
+    ).toBe(true);
   });
 });
