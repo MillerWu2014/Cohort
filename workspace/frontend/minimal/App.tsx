@@ -2978,9 +2978,45 @@ export default function App() {
                               filename: string;
                             }[])
                           : [];
-                        const showBubble =
-                          item.message.content.trim().length > 0 ||
-                          attachments.length === 0;
+                        const hasText = item.message.content.trim().length > 0;
+                        const isHuman = item.message.senderType === "human";
+                        const attachmentList =
+                          attachments.length > 0 ? (
+                            <div
+                              className={`message-attachments${hasText ? " has-text" : ""}`}
+                            >
+                              {attachments.map((f, i) => {
+                                const displayName =
+                                  f.filename.split("/").pop() || f.filename;
+                                return (
+                                  <FileContextTarget
+                                    key={i}
+                                    target={{
+                                      fileId: f.fileId || f.file_id,
+                                      name: f.filename,
+                                    }}
+                                  >
+                                    <button
+                                      type="button"
+                                      className="attachment"
+                                      title={f.filename}
+                                      onClick={() =>
+                                        openArtifact({
+                                          fileId: f.fileId || f.file_id,
+                                          filename: f.filename,
+                                        })
+                                      }
+                                    >
+                                      <FileText size={14} />
+                                      <span className="attachment-name">
+                                        {displayName}
+                                      </span>
+                                    </button>
+                                  </FileContextTarget>
+                                );
+                              })}
+                            </div>
+                          ) : null;
                         return (
                         <article
                           key={item.message.messageId}
@@ -2989,7 +3025,7 @@ export default function App() {
                           data-message-speaker={speaker}
                           data-turn={markerIds.has(item.message.messageId) ? item.message.messageId : undefined}
                           className={`message ${
-                            item.message.senderType === "human"
+                            isHuman
                               ? own
                                 ? "human own"
                                 : "human peer"
@@ -2997,7 +3033,7 @@ export default function App() {
                           }${highlightedMessageId === item.message.messageId ? " is-search-target" : ""}`}
                         >
                           <div className="message-avatar">
-                            {item.message.senderType === "human" ? (
+                            {isHuman ? (
                               Array.from(speaker.trim())[0]
                             ) : (
                               <AgentIcon
@@ -3014,7 +3050,7 @@ export default function App() {
                             <div className="message-meta">
                               <strong>{speaker}</strong>
                               <span>
-                                {item.message.senderType !== "human" &&
+                                {!isHuman &&
                                   (agents.find(
                                     (a) => a.agentName === item.message.senderName,
                                   )?.nodeId
@@ -3028,11 +3064,24 @@ export default function App() {
                               until={item.message.createdAt}
                               agents={mentionAgents}
                             />
-                            {showBubble && (
-                              <Markdown
-                                content={item.message.content}
-                                agents={mentionAgents}
-                              />
+                            {isHuman ? (
+                              <div className="message-bubble">
+                                {attachmentList}
+                                {(hasText || !attachmentList) && (
+                                  <Markdown
+                                    content={item.message.content}
+                                    agents={mentionAgents}
+                                  />
+                                )}
+                              </div>
+                            ) : (
+                              <>
+                                <Markdown
+                                  content={item.message.content}
+                                  agents={mentionAgents}
+                                />
+                                {attachmentList}
+                              </>
                             )}
                             {(item.message.messageType || "chat") === "chat" && !item.message.metadata?.recalled && <ChatMessageActions
                               message={item.message}
@@ -3045,7 +3094,7 @@ export default function App() {
                                   },
                                 )
                               }
-                              onRegenerate={item.message.senderType !== "human" && originalRequest(messages, item.message, selfEmail) ? () => requestAgain(item.message) : undefined}
+                              onRegenerate={!isHuman && originalRequest(messages, item.message, selfEmail) ? () => requestAgain(item.message) : undefined}
                             />}
                             <MessageAssignment
                               key={`${projectKey(project!)}/${item.message.messageId}`}
@@ -3057,21 +3106,6 @@ export default function App() {
                               }
                               participants={activeSession?.participants || []}
                             />
-                            {attachments.length > 0 && (
-                              <div className="message-attachments">
-                                {attachments.map((f, i) => (
-                                  <FileContextTarget key={i} target={{ fileId: f.fileId || f.file_id, name: f.filename }}>
-                                  <button
-                                    className="attachment"
-                                    onClick={() => openArtifact({ fileId: f.fileId || f.file_id, filename: f.filename })}
-                                  >
-                                    <FileText size={15} />
-                                    {f.filename}
-                                  </button>
-                                  </FileContextTarget>
-                                ))}
-                              </div>
-                            )}
                           </div>
                         </article>
                         );

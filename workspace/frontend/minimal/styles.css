@@ -347,7 +347,7 @@ pre code,
   user-select: none;
 }
 .app-topbar.mac-overlay {
-  padding-left: 78px;
+  padding-left: 82px;
 }
 .topbar-left {
   display: flex;
@@ -1306,7 +1306,7 @@ button.visibility-pill.public:hover:not(:disabled) {
   color: var(--muted);
   font-size: 10px;
 }
-.human .markdown {
+.human .message-bubble {
   background: var(--rail);
   border: 1px solid var(--line);
   padding: 14px 18px;
@@ -1340,7 +1340,7 @@ button.visibility-pill.public:hover:not(:disabled) {
   flex-direction: row-reverse;
   justify-content: flex-start;
 }
-.message.own .markdown {
+.message.own .message-bubble {
   background: color-mix(in srgb, var(--accent) 10%, var(--paper));
   border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line));
   border-radius: 14px 4px 14px 14px;
@@ -1374,11 +1374,34 @@ button.visibility-pill.public:hover:not(:disabled) {
   gap: 8px;
   margin-top: 10px;
 }
-.message-attachments .attachment {
+.human .message-bubble .message-attachments {
   margin-top: 0;
 }
-.message.own .message-attachments {
-  justify-content: flex-end;
+.human .message-bubble .message-attachments.has-text {
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.message.own .message-bubble .message-attachments.has-text {
+  border-bottom-color: color-mix(in srgb, var(--accent) 18%, var(--line));
+}
+.message-attachments .attachment {
+  margin-top: 0;
+  max-width: 100%;
+  background: var(--paper);
+  padding: 6px 10px;
+  border-radius: 8px;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.message-attachments .attachment:hover {
+  background: var(--surface);
+  border-color: var(--muted);
+}
+.attachment-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .markdown {
   line-height: 1.8;
