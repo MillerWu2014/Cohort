@@ -4,6 +4,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { AgentConnector, Daemon, adapters } = require("./index");
+const { getEnhancedEnv } = require("./paths");
 const {
   AUTH_MODE_KEY,
   CLI_LOGIN,
@@ -274,6 +275,11 @@ async function execute(action, payload = {}) {
     registryUrl: `${ENDPOINT}/v1/agent-registry`,
   });
   if (action === "daemon") {
+    const enhanced = getEnhancedEnv(process.env);
+    const pathKey =
+      Object.keys(process.env).find((k) => k.toLowerCase() === "path") ||
+      "PATH";
+    if (enhanced[pathKey]) process.env[pathKey] = enhanced[pathKey];
     const daemon = connector.createDaemon();
     if (Daemon.runningDaemonPid(daemon.config.configDir)) return;
     await daemon.start();
