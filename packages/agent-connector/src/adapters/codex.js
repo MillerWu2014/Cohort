@@ -24,7 +24,7 @@ const { spawn, resolveWslBinary } = require('../wsl');
 const http = require('http');
 const https = require('https');
 
-const { whereBinary } = require('../paths');
+const { whereBinary, getEnhancedEnv } = require('../paths');
 const BaseAdapter = require('./base');
 const { pendingImport } = require('../session-imports');
 const { redactSecrets, formatAttachmentsForPrompt, decodeConsoleOutput, BENIGN_CLI_OUTPUT, networkErrorText } = require('./utils');
@@ -495,7 +495,7 @@ class CodexAdapter extends BaseAdapter {
       return;
     }
 
-    const env = { ...(this.agentEnv || process.env) };
+    const env = getEnhancedEnv(this.agentEnv || process.env);
     // No model chosen: Codex's own default, unless the account's plan already
     // refused that once and a model it does list was picked instead.
     let effectiveModel = this._effectiveModel() || this._planFallbackModel || '';

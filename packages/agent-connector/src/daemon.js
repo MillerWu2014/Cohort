@@ -2432,7 +2432,16 @@ async _runNodeCommand(n, cmd) {
     const type = agentCfg.type || 'openclaw';
     const merged = this.envManager.getForAgent(type, this.registry, agentCfg.env);
     // A signed-in agent drops every key, the launcher's own environment's too.
-    const env = stripForCliLogin(type, { ...process.env, ...merged }, this.registry, agentCfg.env);
+    // Enhance PATH here (just like probe.js / cli-models.js / startBackground)
+    // so foreground daemons launched from a GUI app bundle with minimal PATH
+    // (macOS Finder gives only /usr/bin:/bin:/usr/sbin:/sbin) still resolve
+    // `node` for `#!/usr/bin/env node` CLIs such as codex.
+    const env = stripForCliLogin(
+      type,
+      getEnhancedEnv({ ...process.env, ...merged }),
+      this.registry,
+      agentCfg.env,
+    );
     return type === 'openclaw'
       ? require('./adapters/openclaw').instanceEnv(agentCfg.name, env, this.config.configDir)
       : env;

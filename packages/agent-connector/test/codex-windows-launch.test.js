@@ -125,6 +125,41 @@ describe('CodexAdapter._spawnCodex — paths with spaces and CJK', () => {
     assert.equal(fs.realpathSync(seen.cwd), fs.realpathSync(workDir));
     assert.equal(seen.input, 'hi & <you>');
   });
+
+  it('resolves node for #!/usr/bin/env node codex shims even with minimal GUI PATH', { skip: IS_WINDOWS }, async () => {
+    const shimDir = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-codex-env-'));
+    const shim = path.join(shimDir, 'codex');
+    fs.writeFileSync(shim, [
+      '#!/usr/bin/env node',
+      "process.stdin.resume();",
+      "process.stdin.on('end', () => {",
+      "  process.stdout.write(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'ok-from-env-node' } }) + '\\n');",
+      "});",
+    ].join('\n'));
+    fs.chmodSync(shim, 0o755);
+
+    const posted = [];
+    const errors = [];
+    const adapter = bare({
+      workingDir: workDir,
+      _codexBin: shim,
+      _useCliMode: true,
+      agentEnv: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin' },
+      _buildSystemContext: () => 'sys',
+      _attachmentInstructions: () => '',
+      _adoptImportedThread: () => {},
+      _sessionPrompt: (_ch, text) => text,
+      _sendSessionResponse: async (_ch, text) => { posted.push(text); },
+      sendError: async (_ch, msg) => { errors.push(msg); },
+    });
+    try {
+      await adapter._handleViaSubprocess('ping', 'general');
+      assert.deepEqual(errors, []);
+      assert.deepEqual(posted, ['ok-from-env-node']);
+    } finally {
+      fs.rmSync(shimDir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('CodexAdapter — missing working directory', () => {

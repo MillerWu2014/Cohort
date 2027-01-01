@@ -32,6 +32,18 @@ describe('Paths', () => {
     assert.ok(env.PATH.includes('/custom'));
   });
 
+  it('getEnhancedEnv adds node binary dir to a minimal GUI baseEnv PATH', () => {
+    const nodeDir = path.dirname(process.execPath);
+    const minimalPath = IS_WINDOWS ? 'C:\\Windows\\System32' : '/usr/bin:/bin:/usr/sbin:/sbin';
+    const env = getEnhancedEnv({ PATH: minimalPath });
+    const entries = env.PATH.split(IS_WINDOWS ? ';' : ':');
+    assert.ok(
+      entries.some((entry) => (IS_WINDOWS ? entry.toLowerCase() === nodeDir.toLowerCase() : entry === nodeDir)),
+      `expected ${nodeDir} in enhanced PATH: ${env.PATH}`,
+    );
+    assert.ok(entries.includes(IS_WINDOWS ? 'C:\\Windows\\System32' : '/usr/bin'));
+  });
+
   it('getEnhancedEnv updates a lowercase "Path" key in place, no duplicate', () => {
     // Windows spreads process.env with key "Path" (not "PATH"). Writing a fresh
     // env.PATH would create a SECOND key holding only the extra dirs — dropping

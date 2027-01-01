@@ -87,6 +87,7 @@ function getKnownBinDirs() {
 
   // Add portable Node.js directory (~/.teams/nodejs/)
   const portableNode = path.join(HOME, '.teams', 'nodejs');
+  if (!IS_WINDOWS) _push(dirs, path.join(portableNode, 'bin'));
   _push(dirs, portableNode);
 
   // Core library bin (~/.teams/core/node_modules/.bin)
@@ -132,6 +133,17 @@ function getKnownBinDirs() {
  * are the most common install locations there are, so using it as "the dirs to
  * search" hides exactly the agents a user installed themselves.
  */
+function _missingBinDirs(rawPath) {
+  const entries = new Set(
+    String(rawPath || '')
+      .split(SEP)
+      .map((entry) => entry.trim().replace(/^"(.*)"$/, '$1'))
+      .filter(Boolean)
+      .map((entry) => (IS_WINDOWS ? entry.toLowerCase() : entry)),
+  );
+  return getKnownBinDirs().filter((d) => !entries.has(IS_WINDOWS ? d.toLowerCase() : d));
+}
+
 function getExtraBinDirs() {
   const currentPATH = process.env.PATH || '';
   if (
@@ -141,10 +153,7 @@ function getExtraBinDirs() {
   ) {
     return [...extraBinDirsCache.value];
   }
-  const value = getKnownBinDirs().filter((d) =>
-    // Case-insensitive on Windows.
-    IS_WINDOWS ? !currentPATH.toLowerCase().includes(d.toLowerCase()) : !currentPATH.includes(d),
-  );
+  const value = _missingBinDirs(currentPATH);
   extraBinDirsCache = { value, at: Date.now(), path: currentPATH };
   return [...value];
 }
@@ -164,15 +173,16 @@ function getEnhancedPATH() {
  */
 function getEnhancedEnv(baseEnv) {
   const env = { ...(baseEnv || process.env) };
-  const extra = getExtraBinDirs();
+  // Spreading process.env on Windows yields a "Path" key (not "PATH"), so a
+  // bare `env.PATH = …` would create a SECOND key holding only the extra dirs
+  // — no System32 — and libuv picks that truncated one when resolving spawned
+  // executables (cmd.exe / where.exe become unfindable). Update the existing
+  // case-insensitive path key in place instead.
+  const pathKey = Object.keys(env).find((k) => k.toLowerCase() === 'path') || 'PATH';
+  const current = env[pathKey] || '';
+  const extra = baseEnv ? _missingBinDirs(current) : getExtraBinDirs();
   if (extra.length > 0) {
-    // Spreading process.env on Windows yields a "Path" key (not "PATH"), so a
-    // bare `env.PATH = …` would create a SECOND key holding only the extra dirs
-    // — no System32 — and libuv picks that truncated one when resolving spawned
-    // executables (cmd.exe / where.exe become unfindable). Update the existing
-    // case-insensitive path key in place instead.
-    const pathKey = Object.keys(env).find((k) => k.toLowerCase() === 'path') || 'PATH';
-    env[pathKey] = extra.join(SEP) + SEP + (env[pathKey] || '');
+    env[pathKey] = extra.join(SEP) + (current ? SEP + current : '');
   }
   if (IS_WINDOWS) {
     // Force UTF-8 output from child processes on non-English Windows locales
