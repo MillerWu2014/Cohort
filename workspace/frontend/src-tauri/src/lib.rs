@@ -672,6 +672,40 @@ fn open_runtime_install(target: String) -> Result<(), String> {
     open_https(url)
 }
 #[tauri::command]
+fn send_notification(title: String, body: String) -> Result<(), String> {
+    let clean_title = title.trim();
+    let clean_body = body.trim();
+    if clean_title.is_empty() && clean_body.is_empty() {
+        return Ok(());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let script = "on run argv\n  display notification (item 1 of argv) with title (item 2 of argv)\nend run";
+        let _ = Command::new("osascript")
+            .args([
+                "-e",
+                script,
+                "--",
+                if clean_body.is_empty() {
+                    clean_title
+                } else {
+                    clean_body
+                },
+                if clean_title.is_empty() {
+                    "Cohort"
+                } else {
+                    clean_title
+                },
+            ])
+            .spawn();
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (clean_title, clean_body);
+    }
+    Ok(())
+}
+#[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
     let checked = validate_https_url(&url)?;
     open_https(checked)
@@ -1582,7 +1616,8 @@ pub fn run() {
             resolve_directory,
             preferences,
             set_preferences,
-            set_language
+            set_language,
+            send_notification
         ])
         .setup(|app| {
             if let Ok(path) = preferences_path(app.handle()) {

@@ -26,8 +26,10 @@ describe("session-title", () => {
 
   it("keeps email addresses intact and unwraps markdown links and heading markers", () => {
     expect(
-      deriveSessionTitle("## 修复 [登录文档](file:///docs/login.md) 与 user@example.com 的校验"),
-    ).toBe("修复 登录文档 与 user@example.com 的校验");
+      deriveSessionTitle("## 修复 [登录文档](file:///docs/login.md) user@example.com", [], {
+        maxLength: 40,
+      }),
+    ).toBe("修复 登录文档 user@example.com");
   });
 
   it("falls back to cleaned attachment filename when message text is empty", () => {
@@ -38,7 +40,16 @@ describe("session-title", () => {
     ).toBe("screenshot-20261224-204340.png");
   });
 
-  it("truncates long titles cleanly", () => {
+  it("shortens long first messages cleanly at clause boundaries by default", () => {
+    expect(
+      deriveSessionTitle("现在对chat的自动标题进行缩减，现在感觉有点长。顶部中间显示去掉项目名称。"),
+    ).toBe("现在对chat的自动标题进行缩减");
+    expect(
+      deriveSessionTitle("这是一个非常非常长的新建会话首条消息用来测试自动命名截断逻辑是否正常"),
+    ).toBe("这是一个非常非常长的新建会话首…");
+  });
+
+  it("respects explicit maxLength when provided", () => {
     const title = deriveSessionTitle(
       "这是一个非常非常长的新建会话首条消息用来测试自动命名截断逻辑是否正常",
       [],

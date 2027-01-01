@@ -2136,6 +2136,57 @@ def _join_channel_as_human(channel, payload: dict, db, metadata: dict | None = N
     db.flush()
 
 
+_AUTO_TITLE_MAX_WIDTH = 32
+_AUTO_TITLE_MIN_SENTENCE_WIDTH = 8
+_AUTO_TITLE_MIN_CLAUSE_WIDTH = 12
+_CJK_OR_FULLWIDTH_RE = re.compile(r"[\u2e80-\u9fff\uf900-\ufaff\ufe30-\ufe6f\uff00-\uffef\u3000-\u303f]")
+_TRAILING_TITLE_PUNCT_RE = re.compile(r"[，,、；;：:。！？!?\s]+$")
+_SENTENCE_BREAK_RE = re.compile(r"[。！？!?]|(?:\.\s+)")
+_CLAUSE_BREAK_RE = re.compile(r"[，；：]|(?:[,;:]\s+)")
+
+
+def _display_width(text: str) -> int:
+    return sum(2 if _CJK_OR_FULLWIDTH_RE.match(ch) else 1 for ch in text)
+
+
+def _shorten_auto_title(text: str, max_width: int = _AUTO_TITLE_MAX_WIDTH) -> str:
+    trimmed = _TRAILING_TITLE_PUNCT_RE.sub("", text).strip() or text.strip()
+    if _display_width(trimmed) <= max_width:
+        return trimmed
+
+    m = _SENTENCE_BREAK_RE.search(trimmed)
+    if m and m.start() > 0:
+        first_sentence = _TRAILING_TITLE_PUNCT_RE.sub("", trimmed[:m.start()]).strip()
+        w = _display_width(first_sentence)
+        if _AUTO_TITLE_MIN_SENTENCE_WIDTH <= w <= max_width:
+            return first_sentence
+
+    m = _CLAUSE_BREAK_RE.search(trimmed)
+    if m and m.start() > 0:
+        first_clause = _TRAILING_TITLE_PUNCT_RE.sub("", trimmed[:m.start()]).strip()
+        w = _display_width(first_clause)
+        if _AUTO_TITLE_MIN_CLAUSE_WIDTH <= w <= max_width:
+            return first_clause
+
+    limit = max(2, max_width - 1)
+    width = 0
+    end = 0
+    for idx, ch in enumerate(trimmed):
+        step = 2 if _CJK_OR_FULLWIDTH_RE.match(ch) else 1
+        if width + step > limit:
+            break
+        width += step
+        end = idx + 1
+    sliced = trimmed[:end]
+    next_ch = trimmed[end:end + 1]
+    if next_ch and next_ch.isalnum() and next_ch.isascii():
+        last_space = sliced.rfind(" ")
+        if last_space > 0 and _display_width(sliced[:last_space]) >= int(limit * 0.6):
+            sliced = sliced[:last_space]
+    cut = _TRAILING_TITLE_PUNCT_RE.sub("", sliced)
+    return f"{cut or trimmed[:1]}…"
+
+
 def _derive_auto_title(
     content: str,
     attachments: Optional[List[dict]] = None,
@@ -2160,10 +2211,7 @@ def _derive_auto_title(
         normalized = _LEADING_MD_RE.sub("", normalized)
         normalized = re.sub(r"\s+", " ", normalized).strip()
         if normalized:
-            title = normalized[:60].rstrip()
-            if len(normalized) > 60:
-                title += "..."
-            return title
+            return _shorten_auto_title(normalized)
     for item in attachments or []:
         if not isinstance(item, dict):
             continue
@@ -2173,10 +2221,7 @@ def _derive_auto_title(
         base = filename.replace("\\", "/").rsplit("/", 1)[-1]
         base = _UPLOAD_TIMESTAMP_RE.sub("", base).strip()
         if base:
-            title = base[:60].rstrip()
-            if len(base) > 60:
-                title += "..."
-            return title
+            return _shorten_auto_title(base)
     return ""
 
 
