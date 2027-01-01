@@ -212,7 +212,7 @@ OPENAGENTS_NODE="$(command -v node)" \
 - `workspace/frontend/src-tauri/tauri.conf.json`：产品名、版本、图标、资源及打包目标。
 - `workspace/frontend/src-tauri/Cargo.toml`：Rust 包版本与依赖；相应解析结果保留在 `Cargo.lock` 中。
 
-当前版本为 **1.1.19**。调整版本时同步以上声明，避免 npm、Tauri 和 Rust 版本不一致。
+当前版本为 **0.6.3**。调整版本时同步以上声明，避免 npm、Tauri 和 Rust 版本不一致。
 
 `workspace/frontend/dist-desktop/`、`workspace/frontend/src-tauri/target/` 和 `src-tauri/gen/` 均为可重新生成的产物，已被 Git 忽略。需要保留安装包时，先复制到仓库外，再清理这些目录；保留源码、锁文件及用户数据。
 

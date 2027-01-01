@@ -1,6 +1,6 @@
 {
   "name": "agentteams-desktop",
-  "version": "1.1.19",
+  "version": "0.6.3",
   "private": true,
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 1420",

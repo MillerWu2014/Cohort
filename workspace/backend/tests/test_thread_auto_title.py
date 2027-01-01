@@ -105,3 +105,25 @@ def test_attachment_only_first_message_auto_names_from_filename(client, db, work
     db.expire_all()
     channel = db.query(Channel).filter_by(name=name).one()
     assert channel.title == "ui-bug.png"
+
+
+def test_long_first_message_is_shortened_at_clause_boundary(client, db, workspace):
+    name = "long-clause"
+    _send(client, workspace, {
+        "type": "network.channel.create",
+        "source": "human:user",
+        "target": "core",
+        "payload": {"name": name, "title": "新会话", "visibility": "public"},
+    })
+    _send(client, workspace, {
+        "type": "workspace.message.posted",
+        "source": "human:user",
+        "target": f"channel/{name}",
+        "payload": {
+            "content": "现在对chat的自动标题进行缩减，现在感觉有点长。顶部中间显示去掉项目名称。",
+            "message_type": "chat",
+        },
+    })
+    db.expire_all()
+    channel = db.query(Channel).filter_by(name=name).one()
+    assert channel.title == "现在对chat的自动标题进行缩减"

@@ -41,8 +41,9 @@ import {
   AtSign,
   Bot,
   Check,
+  ChevronDown,
+  ChevronRight,
   FileText,
-  Folder,
   FolderOpen,
   Globe,
   KeyRound,
@@ -56,12 +57,13 @@ import {
   Settings2,
   Share2,
   SlidersHorizontal,
+  SquarePen,
   Terminal,
   Trash2,
   Users,
   X,
   Clock3,
-  Puzzle,
+  Zap,
 } from "lucide-react";
 import { ChatSearchModal } from "./ChatSearchModal";
 import {
@@ -105,6 +107,17 @@ import {
   scrollTargetTop,
 } from "./scroll";
 import { deriveSessionTitle, isDefaultSessionTitle } from "./session-title";
+import {
+  markSessionReadInMap,
+  previewNotificationText,
+  readMarkersForProject,
+  readStoredReadMarkers,
+  reconcileProjectUnread,
+  saveReadMarkers,
+  sessionUnreadKey,
+  type ReadMarkers,
+  type UnreadCompletion,
+} from "./session-unread";
 import {
   canManageSessionVisibility,
   isProjectShareable,
@@ -270,6 +283,20 @@ export default function App() {
   }, [sidebarSplit]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [completionAlert, setCompletionAlert] =
+    useState<UnreadCompletion | null>(null);
+  const [windowFocused, setWindowFocused] = useState<boolean>(() =>
+    typeof document === "undefined"
+      ? true
+      : document.visibilityState === "visible" && document.hasFocus(),
+  );
+  const windowFocusedRef = useRef(windowFocused);
+  windowFocusedRef.current = windowFocused;
+  const readMarkersRef = useRef<ReadMarkers>(readStoredReadMarkers());
+  const notifiedAtRef = useRef<Record<string, number>>({});
+  const [unreadSessions, setUnreadSessions] = useState<Record<string, number>>(
+    {},
+  );
   const [sessionMenu, setSessionMenu] = useState<{
     x: number;
     y: number;
@@ -449,6 +476,134 @@ export default function App() {
     return () => clearTimeout(t);
   }, [notice]);
   useEffect(() => {
+    if (!completionAlert) return;
+    const t = setTimeout(() => setCompletionAlert(null), 6000);
+    return () => clearTimeout(t);
+  }, [completionAlert]);
+  useEffect(() => {
+    const syncFocus = () => {
+      const focused =
+        document.visibilityState === "visible" && document.hasFocus();
+      windowFocusedRef.current = focused;
+      setWindowFocused(focused);
+    };
+    window.addEventListener("focus", syncFocus);
+    window.addEventListener("blur", syncFocus);
+    document.addEventListener("visibilitychange", syncFocus);
+    return () => {
+      window.removeEventListener("focus", syncFocus);
+      window.removeEventListener("blur", syncFocus);
+      document.removeEventListener("visibilitychange", syncFocus);
+    };
+  }, []);
+  const sendDesktopNotification = useCallback((title: string, body: string) => {
+    const cleanTitle = title.trim() || "Cohort";
+    const cleanBody = body.trim();
+    if (!cleanBody) return;
+    if (nativeAvailable()) {
+      void native("send_notification", {
+        title: cleanTitle,
+        body: cleanBody,
+      }).catch(() => {});
+      return;
+    }
+    if (typeof Notification !== "undefined") {
+      if (Notification.permission === "granted") {
+        try {
+          new Notification(cleanTitle, { body: cleanBody });
+        } catch {
+          // Ignore browser notification errors in restricted contexts.
+        }
+      }
+    }
+  }, []);
+  const markSessionRead = useCallback(
+    (pKey: string, channel: string, atMs = Date.now()) => {
+      if (!pKey || !channel) return;
+      const key = sessionUnreadKey(pKey, channel);
+      const next = markSessionReadInMap(readMarkersRef.current, key, atMs);
+      if (next !== readMarkersRef.current) {
+        readMarkersRef.current = next;
+        saveReadMarkers(next);
+      }
+      setUnreadSessions((current) => {
+        if (!(key in current)) return current;
+        const copy = { ...current };
+        delete copy[key];
+        return copy;
+      });
+      setCompletionAlert((current) => (current?.key === key ? null : current));
+    },
+    [],
+  );
+  const reconcileUnreadForProject = useCallback(
+    (pKey: string, rows: NetworkChannel[]) => {
+      const currentProjectKey = projectRef.current
+        ? projectKey(projectRef.current)
+        : "";
+      const activeKey =
+        view === "chat" && currentProjectKey && sessionRef.current
+          ? sessionUnreadKey(currentProjectKey, sessionRef.current)
+          : null;
+      const res = reconcileProjectUnread({
+        projectKey: pKey,
+        channels: rows,
+        markers: readMarkersRef.current,
+        notifiedAt: notifiedAtRef.current,
+        activeKey,
+        windowFocused: windowFocusedRef.current,
+        fallbackTitle: t("新会话"),
+      });
+      if (res.markersChanged) {
+        readMarkersRef.current = res.nextMarkers;
+        saveReadMarkers(res.nextMarkers);
+      }
+      setUnreadSessions((current) => {
+        const prefix = `${pKey}:`;
+        let changed = false;
+        const next: Record<string, number> = {};
+        for (const [k, ts] of Object.entries(current)) {
+          if (!k.startsWith(prefix)) {
+            next[k] = ts;
+          } else if (res.unreadMap[k] !== ts) {
+            changed = true;
+          }
+        }
+        for (const [k, ts] of Object.entries(res.unreadMap)) {
+          next[k] = ts;
+          if (current[k] !== ts) changed = true;
+        }
+        return changed ? next : current;
+      });
+      if (res.newlyCompleted.length > 0) {
+        const latest = res.newlyCompleted.sort((a, b) => b.eventAt - a.eventAt)[0];
+        for (const item of res.newlyCompleted) {
+          notifiedAtRef.current[item.key] = Math.max(
+            notifiedAtRef.current[item.key] || 0,
+            item.eventAt,
+          );
+        }
+        if (!windowFocusedRef.current) {
+          sendDesktopNotification(latest.title, t("已有新回复"));
+        } else if (latest.key !== activeKey) {
+          setCompletionAlert(latest);
+        }
+      }
+    },
+    [sendDesktopNotification, t, view],
+  );
+  useEffect(() => {
+    if (view !== "chat" || !windowFocused || !activeSlug || !session) return;
+    const activeRow = (
+      sessions.length ? sessions : sessionsByProjectRef.current[activeSlug] || []
+    ).find((row) => channelName(row) === session);
+    const ts = Math.max(
+      Date.now(),
+      activeRow ? sessionTimestampMs(activeRow) : 0,
+    );
+    markSessionRead(activeSlug, session, ts);
+  }, [activeSlug, session, view, windowFocused, sessions, markSessionRead]);
+  useEffect(() => {
     if (!sessionMenu && !projectsMenuOpen) return;
     const closeMenus = () => {
       setSessionMenu(null);
@@ -482,11 +637,15 @@ export default function App() {
     const refreshAll = async () => {
       const results = await Promise.allSettled(
         projects.map(async (item) => {
-          const discovery = await projectApi(item).discover();
+          const pKey = projectKey(item);
+          const markers = readMarkersForProject(readMarkersRef.current, pKey);
+          const discovery = await projectApi(item).discover(
+            Object.keys(markers).length ? markers : undefined,
+          );
           const rows = discovery.channels.filter(
             (c) => c.status !== "archived" && c.status !== "deleted",
           );
-          return [projectKey(item), rows] as const;
+          return [pKey, rows] as const;
         }),
       );
       if (stopped) return;
@@ -500,14 +659,20 @@ export default function App() {
         }
         return next;
       });
+      for (const result of results) {
+        if (result.status === "fulfilled") {
+          const [key, rows] = result.value;
+          reconcileUnreadForProject(key, rows);
+        }
+      }
     };
     void refreshAll();
-    const timer = setInterval(refreshAll, 10000);
+    const timer = setInterval(refreshAll, 5000);
     return () => {
       stopped = true;
       clearInterval(timer);
     };
-  }, [projects, apiOnline]);
+  }, [projects, apiOnline, reconcileUnreadForProject]);
   const refreshProjects = useCallback(async () => {
     const localRows = await local<Project[]>("/projects");
     const rows = [
@@ -728,8 +893,9 @@ export default function App() {
     let stopped = false;
     const refresh = async () => {
       try {
+        const markers = readMarkersForProject(readMarkersRef.current, key);
         const [discovery, members, team] = await Promise.all([
-          client.discover(),
+          client.discover(Object.keys(markers).length ? markers : undefined),
           client.listAgents(),
           client.getTeam().catch(() => [] as TeamMember[]),
         ]);
@@ -739,6 +905,7 @@ export default function App() {
           );
           setSessions(rows);
           setSessionsByProject((current) => ({ ...current, [key]: rows }));
+          reconcileUnreadForProject(key, rows);
           setAgents(members);
           setTeamMembers(team);
           setLoadingProject(false);
@@ -790,6 +957,7 @@ export default function App() {
       inFlight = false,
       initialized = false,
       latest = "";
+    const knownIds = new Set<string>();
     const refresh = async () => {
       if (inFlight) return;
       inFlight = true;
@@ -799,6 +967,7 @@ export default function App() {
             limit: 100,
           });
           const chats = mergeTranscript([], result.events.map(eventToMessage));
+          for (const m of chats) knownIds.add(m.messageId);
           if (!stopped) {
             setMessages(chats);
             setHasEarlier(result.has_more);
@@ -812,6 +981,7 @@ export default function App() {
           });
           if (result.events.length > 0) {
             const rows = await fillTraces(client, session, result.events);
+            for (const m of rows) knownIds.add(m.messageId);
             transcriptCacheRef.current.set(pKey, session, {
               messages: rows,
               hasEarlier: result.has_more,
@@ -830,6 +1000,14 @@ export default function App() {
             const rows = mergeTranscript([], result.messages);
             if (rows.length) {
               latest = rows.at(-1)!.messageId;
+              const sessionKey = sessionUnreadKey(pKey, session);
+              const newlyArrivedAgents = rows.filter(
+                (m) =>
+                  !knownIds.has(m.messageId) &&
+                  m.senderType === "agent" &&
+                  m.content.trim().length > 0,
+              );
+              for (const m of rows) knownIds.add(m.messageId);
               setMessages((current) => {
                 const merged = mergeTranscript(current, rows);
                 if (
@@ -844,6 +1022,35 @@ export default function App() {
                   return current;
                 return merged;
               });
+              const lastMsg = rows.at(-1);
+              const lastTs = lastMsg?.createdAt
+                ? Date.parse(lastMsg.createdAt) || Date.now()
+                : Date.now();
+              if (windowFocusedRef.current) {
+                markSessionRead(pKey, session, Math.max(Date.now(), lastTs));
+              } else if (newlyArrivedAgents.length > 0) {
+                const reply = newlyArrivedAgents.at(-1)!;
+                const replyTs = reply.createdAt
+                  ? Date.parse(reply.createdAt) || Date.now()
+                  : Date.now();
+                const prevNotified = notifiedAtRef.current[sessionKey] || 0;
+                if (replyTs > prevNotified) {
+                  notifiedAtRef.current[sessionKey] = replyTs;
+                  setUnreadSessions((current) => ({
+                    ...current,
+                    [sessionKey]: replyTs,
+                  }));
+                  const currentChannel = (
+                    sessionsByProjectRef.current[pKey] || []
+                  ).find((row) => channelName(row) === session);
+                  const notifTitle = currentChannel?.title || t("新会话");
+                  const preview = previewNotificationText(reply.content);
+                  const body = preview
+                    ? `${reply.senderName}: ${preview}`
+                    : t("已有新回复");
+                  sendDesktopNotification(notifTitle, body);
+                }
+              }
             }
           }
         }
@@ -895,6 +1102,7 @@ export default function App() {
   };
   const openSessionInProject = (target: Project, channel: string) => {
     const key = projectKey(target);
+    markSessionRead(key, channel, Date.now());
     setView("chat");
     if (key === activeSlug) {
       setSession(channel);
@@ -1006,6 +1214,7 @@ export default function App() {
           (c) => c.status !== "archived" && c.status !== "deleted",
         );
         updateProjectSessions(key, rows);
+        markSessionRead(key, created.sessionId, Date.now());
         setCollapsedProjects((current) =>
           current[key] ? { ...current, [key]: false } : current,
         );
@@ -1289,6 +1498,11 @@ export default function App() {
         project.memberEmail || "local@localhost",
       );
       rememberChanges(sent.id, baseline);
+      markSessionRead(
+        targetProject,
+        channel,
+        Math.max(Date.now(), sent.timestamp || 0),
+      );
       sentOk = true;
       setSending(false);
       if (
@@ -1786,13 +2000,14 @@ export default function App() {
     const key = projectKey(targetProject);
     const name = channelName(s);
     const isActive = key === activeSlug && name === session && view === "chat";
+    const isUnread = !isActive && Boolean(unreadSessions[sessionUnreadKey(key, name)]);
     const age = formatRelativeAge(s);
     const shareable = isProjectShareable(targetProject);
     const visibility = normalizeSessionVisibility(s.visibility);
     const canToggleVis = canManageSessionVisibility(s, targetProject);
     return (
       <div
-        className={`session-row${indented ? " indented" : ""}`}
+        className={`session-row${indented ? " indented" : ""}${isUnread ? " unread" : ""}`}
         key={`${key}:${name}`}
         onContextMenu={(event) => {
           event.preventDefault();
@@ -1815,6 +2030,13 @@ export default function App() {
           onClick={() => openSessionInProject(targetProject, name)}
           title={s.title || name}
         >
+          {isUnread && (
+            <span
+              className="session-unread-dot"
+              title={t("有新回复")}
+              aria-label={t("有新回复")}
+            />
+          )}
           {shareable && (
             <span
               className={`session-vis-icon ${visibility}`}
@@ -1859,7 +2081,7 @@ export default function App() {
       }
     >
       <header
-        className={`app-topbar${macPlatform && nativeAvailable() && !isFullscreen ? " mac-overlay" : ""}`}
+        className={`app-topbar${!sidebarCollapsed ? " with-sidebar" : ""}${macPlatform && nativeAvailable() && !isFullscreen ? " mac-overlay" : ""}`}
         data-tauri-drag-region="deep"
       >
         <div className="topbar-left">
@@ -1878,15 +2100,6 @@ export default function App() {
         </div>
         <div className="topbar-center">
           <div className="topbar-breadcrumb">
-            <span
-              className="topbar-project-name"
-              title={project?.directory || project?.name || t("自由对话")}
-            >
-              {project?.directory ? project.name : t("自由对话")}
-            </span>
-            <span className="topbar-sep" aria-hidden="true">
-              /
-            </span>
             <span
               className="topbar-session-title"
               title={
@@ -2067,7 +2280,7 @@ export default function App() {
             title={`${t("新建会话")} (${newSessionShortcut})`}
           >
             <span className="new-chat-lead">
-              <Plus size={16} />
+              <SquarePen size={15} className="new-chat-icon" />
               <span>{t("新建会话")}</span>
             </span>
             <kbd className="shortcut-badge" aria-hidden="true">
@@ -2148,6 +2361,17 @@ export default function App() {
                     ? sessions
                     : sessionsByProject[key] || [];
                 const projectSessions = sortSessionsByActivity(rawRows);
+                const hasProjectUnread = projectSessions.some((row) => {
+                  const rowName = channelName(row);
+                  const rowActive =
+                    key === activeSlug &&
+                    rowName === session &&
+                    view === "chat";
+                  return (
+                    !rowActive &&
+                    Boolean(unreadSessions[sessionUnreadKey(key, rowName)])
+                  );
+                });
                 return (
                   <div
                     className={`project-group${isCurrentProject ? " active" : ""}`}
@@ -2178,15 +2402,22 @@ export default function App() {
                         }}
                         title={p.directory || p.name}
                       >
-                        <span className="project-icon-badge" aria-hidden="true">
+                        <span className="project-chevron" aria-hidden="true">
                           {isCollapsed ? (
-                            <Folder size={12} />
+                            <ChevronRight size={13} />
                           ) : (
-                            <FolderOpen size={12} />
+                            <ChevronDown size={13} />
                           )}
                         </span>
                         <span className="project-name">{p.name}</span>
                       </button>
+                      {isCollapsed && hasProjectUnread && (
+                        <span
+                          className="project-unread-dot"
+                          title={t("有新回复")}
+                          aria-label={t("有新回复")}
+                        />
+                      )}
                       {projectSessions.length > 0 && (
                         <span className="project-count" aria-hidden="true">
                           {projectSessions.length}
@@ -2421,13 +2652,13 @@ export default function App() {
               <nav className="workspace-grid" aria-label={t("工作区")}>
                 {(
                   [
-                    { id: "files", icon: Folder, text: t("文件") },
+                    { id: "files", icon: FolderOpen, text: t("文件") },
                     {
                       id: "routines",
                       icon: Clock3,
                       text: t("定时任务"),
                     },
-                    { id: "skills", icon: Puzzle, text: t("技能") },
+                    { id: "skills", icon: Zap, text: t("技能") },
                   ] as const
                 ).map(({ id, icon: Icon, text }) => (
                   <button
@@ -3270,6 +3501,36 @@ export default function App() {
             setNotice(t("已加入项目会话；未授权设备执行"));
           }}
         />
+      )}
+      {completionAlert && (
+        <div className="completion-toast" role="status">
+          <span className="completion-toast-dot" aria-hidden="true" />
+          <div className="completion-toast-copy">
+            <strong>{completionAlert.title}</strong>
+            <span>{t("已有新回复")}</span>
+          </div>
+          <button
+            type="button"
+            className="completion-toast-action"
+            onClick={() => {
+              const target = projects.find(
+                (p) => projectKey(p) === completionAlert.projectKey,
+              );
+              if (target) {
+                openSessionInProject(target, completionAlert.channel);
+              }
+              setCompletionAlert(null);
+            }}
+          >
+            {t("查看")}
+          </button>
+          <IconButton
+            title={t("关闭")}
+            onClick={() => setCompletionAlert(null)}
+          >
+            <X size={13} />
+          </IconButton>
+        </div>
       )}
       {notice && (
         <div className="toast" role="status">

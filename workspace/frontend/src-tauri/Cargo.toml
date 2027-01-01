@@ -1,6 +1,6 @@
 [package]
 name = "agentteams-desktop"
-version = "1.1.19"
+version = "0.6.3"
 edition = "2021"
 [lib]
 name = "agentteams_desktop"
